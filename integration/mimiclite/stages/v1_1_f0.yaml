@@ -1,0 +1,25 @@
+# @package _global_
+# 学生窗口到 0（当前帧 = 最新帧），跟踪 +1 帧，观测是真值。拷到 mimic-lite 的 cfg/stages/，用 stages=v1_1_f0 选择。
+seed: 0
+stages:
+  - name: train
+    overrides:
+      - +exp=ppo_roa/train
+      - +task/patches=[teacher_future_t16,root_global_xyz,student_f0]
+      - total_iters=4000
+      - algo.train_every=32
+    load_checkpoint_from_previous: false
+  - name: adapt
+    overrides:
+      - +exp=ppo_roa/adapt
+      - +task/patches=[teacher_future_t16,root_window_xyz,student_f0]
+      - total_iters=1000
+      - algo.train_every=16
+    load_checkpoint_from_previous: true
+  - name: finetune
+    overrides:
+      - +exp=ppo_roa/finetune
+      - +task/patches=[teacher_future_t16,root_window_xyz,student_f0]
+      - total_iters=2000
+      - algo.train_every=32
+    load_checkpoint_from_previous: true

@@ -1,0 +1,15 @@
+# @package task
+# 给脚单独加一组位姿跟踪奖励，写法和 MimicLite 已有的手臂关键点奖励（arm_keypoint_pos / arm_keypoint_ori）完全一样，
+# 手臂那一组不动。目的：在不降低手的权重的前提下，把脚的落点和朝向单独拎出来强调。
+reward:
+  tracking:
+    foot_keypoint_pos:
+      _target_: mimic_lite.body_pos_local_exp
+      body_names: ${task.shared.toe_body_names}
+      weight: 0.5
+      sigma: 0.05
+    foot_keypoint_ori:
+      _target_: mimic_lite.body_ori_local_exp
+      body_names: ${task.shared.toe_body_names}
+      weight: 0.5
+      sigma: 0.1

@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "teleop-lead"
+version = "0.1.0"
+description = "PICO → G1 遥操作：重定向网络（pico2g1）+ 关节空间短时预测器（qlead）+ MimicLite / sim2real 接入代码"
+requires-python = ">=3.9"
+dependencies = ["numpy", "scipy", "torch", "mujoco"]
+
+[project.optional-dependencies]
+test = ["pytest"]
+
+[tool.setuptools.packages.find]
+include = ["pico2g1*", "qlead*", "integration*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

@@ -1,0 +1,12 @@
+# @package task
+# 学生的“当前帧”就是最新一帧（窗口到 0），跟踪目标是它的下一帧（+1）：这一帧学生看不到，训练时由奖励、教师和评价网络用真值提供。
+# 学生需要自己外推 20 ms（一个控制步）。部署端 sim2real 的 future_steps 同步改成 [-8, -4, -2, 0]，缓冲区延迟 = 容错。
+# 用法：+task/patches=[teacher_future_t16,root_global_xyz,student_f0]
+observation:
+  command:
+    ref_root_pos_future_local:
+      future_steps: [-8, -4, -2, 0]
+    ref_root_ori_future_b:
+      future_steps: [-8, -4, -2, 0]
+    ref_joint_pos_future:
+      future_steps: [-8, -4, -2, 0]

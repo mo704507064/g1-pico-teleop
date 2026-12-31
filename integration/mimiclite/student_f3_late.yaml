@@ -1,0 +1,25 @@
+# @package task
+# 学生的参考窗口是“过去 + 当前 + 3 帧未来”（前瞻 60 ms），并且最远一帧按部署端的方式模拟“迟到后短外推”。
+# 教师、奖励、评价网络、预测头的监督目标仍然读真值。
+# 需要先在 mimic_lite/tasks/__init__.py 末尾加一行导入（见 late_tracking.py 开头的说明）。
+# 用法：+task/patches=[teacher_future_t16,root_global_xyz,student_f3_late]（三个阶段都用它，代替 student_f3）
+# 部署端：future_steps 同步改成这组，并加 --motion-tolerance-s 0.015 --motion-late-extrap-s 0.012
+command:
+  _target_: mimic_lite.RobotTrackingLate
+  late_step: 3                  # 学生窗口最远的一步
+  late_prob: 0.3                # 每一拍最远一帧迟到的概率（现场实测的迟到比例见 sim2real 日志的 [age] 一行，这里取得偏大）
+  late_max_s: 0.012             # 最多外推多久，和部署端 --motion-late-extrap-s 相同
+  late_base_s: [0.008, 0.014]   # 最新两帧的间隔（PICO 约 90 Hz）
+  # 外推用的两帧上的观测噪声默认取下面三个观测项各自的 noise_std，不用在这里写
+
+observation:
+  command:
+    ref_root_pos_future_local:
+      _target_: mimic_lite.late_ref_body_pos_future_local
+      future_steps: [-8, -4, -2, 0, 1, 2, 3]
+    ref_root_ori_future_b:
+      _target_: mimic_lite.late_ref_root_ori_future_b
+      future_steps: [-8, -4, -2, 0, 1, 2, 3]
+    ref_joint_pos_future:
+      _target_: mimic_lite.late_ref_joint_pos_future
+      future_steps: [-8, -4, -2, 0, 1, 2, 3]

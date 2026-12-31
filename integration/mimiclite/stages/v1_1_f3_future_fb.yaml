@@ -1,0 +1,39 @@
+# @package _global_
+# v1_1_f3_future 再加两处，目标是“保住手的精度，主要提升脚的落点和下半身动态”：
+#   1. ee_feedback：脚、膝、手腕的位姿误差作为一组显式反馈，只进教师和学生的动作网络（algo.actor_extra_in_keys）；
+#   2. foot_keypoint_reward：给脚单独加一组位姿跟踪奖励（和已有的手臂关键点奖励同样的写法，手臂那组不动）。
+# 需要先后打 future_head.patch、ee_feedback.patch；ee_feedback.yaml、foot_keypoint_reward.yaml 拷到 cfg/task/patches/。
+# 对照组是 stages=v1_1_f3_future（其余完全相同）。只试其中一处时，去掉对应的补丁名（以及三处 algo.actor_extra_in_keys）。
+# 输入维度变了：三个阶段都要从头训，不能接着旧的检查点。
+seed: 0
+stages:
+  - name: train
+    overrides:
+      - +exp=ppo_roa/train
+      - +task/patches=[teacher_future_t16,root_global_xyz,student_f3_late,ee_feedback,foot_keypoint_reward]
+      - total_iters=4000
+      - algo.train_every=32
+      - algo.future_coef=0.5
+      - algo.actor_extra_in_keys=[feedback]
+      - algo.future_log_steps=[-8,-4,-2,0,1,2,3,4,8,12,16]
+    load_checkpoint_from_previous: false
+  - name: adapt
+    overrides:
+      - +exp=ppo_roa/adapt
+      - +task/patches=[teacher_future_t16,root_window_xyz,student_f3_late,ee_feedback,foot_keypoint_reward]
+      - total_iters=1000
+      - algo.train_every=16
+      - algo.future_coef=0.5
+      - algo.actor_extra_in_keys=[feedback]
+      - algo.future_log_steps=[-8,-4,-2,0,1,2,3,4,8,12,16]
+    load_checkpoint_from_previous: true
+  - name: finetune
+    overrides:
+      - +exp=ppo_roa/finetune
+      - +task/patches=[teacher_future_t16,root_window_xyz,student_f3_late,ee_feedback,foot_keypoint_reward]
+      - total_iters=2000
+      - algo.train_every=32
+      - algo.future_coef=0.5
+      - algo.actor_extra_in_keys=[feedback]
+      - algo.future_log_steps=[-8,-4,-2,0,1,2,3,4,8,12,16]
+    load_checkpoint_from_previous: true

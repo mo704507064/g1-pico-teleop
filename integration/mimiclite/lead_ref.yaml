@@ -1,0 +1,25 @@
+# @package task
+# 学生策略的三个参考观测改读“预测版参考流”；奖励、终止条件、特权观测不变（仍读真值）。
+# 窗口是“过去 + 当前 + 1 帧未来”，对应方案里的 B 组。
+# 用法：+task/patches=[teacher_future_t16,root_global_xyz,lead_ref]（三个阶段都加；不要和 student_f1 同时用）
+command:
+  _target_: mimic_lite.RobotTrackingLead
+  lead_ckpt: ???              # qlead 检查点，例如 /data/runs/qlead/best.pt
+  lead_mjcf: ???              # 训练预测器时用的 G1 MJCF（关节顺序与 qpos 一致）
+  lead_frames: 1              # 提前量 = lead_frames × 20 ms；部署时 LeadRetarget 的 lead_s 要与之相同
+  lead_future_steps: [-8, -4, -2, 0, 1]
+  lead_noise_joint: 0.005
+  lead_noise_pos: 0.0015
+  lead_noise_rot: 0.004
+
+observation:
+  command:
+    ref_root_pos_future_local:
+      _target_: mimic_lite.lead_ref_root_pos_future_local
+      future_steps: [-8, -4, -2, 0, 1]
+    ref_root_ori_future_b:
+      _target_: mimic_lite.lead_ref_root_ori_future_b
+      future_steps: [-8, -4, -2, 0, 1]
+    ref_joint_pos_future:
+      _target_: mimic_lite.lead_ref_joint_pos_future
+      future_steps: [-8, -4, -2, 0, 1]

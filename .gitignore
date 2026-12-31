@@ -1,0 +1,14 @@
+__pycache__/
+*.pyc
+*.egg-info/
+runs/
+data/
+*.pt
+.pytest_cache/
+*.onnx
+*.tar
+*.zip
+.venv/
+.env
+/start_retarget.sh
+/policy_t*.sh

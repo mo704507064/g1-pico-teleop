@@ -1,0 +1,8 @@
+# @package task.command
+# 只用 LAFAN，数据由训练程序自动从 Hugging Face 下载。用于第一次跑通流程，不代表最终效果。
+# 拷到 mimic-lite 的 cfg/task/motion/g1/，训练时加 task/motion=g1/lafan_hf
+motion_cfgs:
+  lafan:
+    path: "hf://elijahgalahad/any4hdmi-g1-lafan"
+    weight: 1.0
+    full_motion: true

@@ -1,0 +1,17 @@
+# @package task
+# 显式的跟踪误差反馈：脚、膝、手腕在“各自躯干朝向系”里的位姿误差（参考减实际），当前步和下一步。
+# 这一组观测只送进教师和学生的动作网络（解码器），不进学生的编码器；见 ee_feedback.patch 和 algo.actor_extra_in_keys。
+# 维度：6 个连杆 × 2 步 ×（位置 3 + 朝向 6）= 108。
+# 噪声按重定向网络的实测误差定（脚踝约 7 mm）：部署时参考来自重定向网络，策略不应把这点误差当真去追。
+observation:
+  feedback:
+    fb_body_pos_err:
+      _target_: mimic_lite.diff_body_pos_future_local
+      body_names: [".*_toe_link", ".*_knee_link", ".*_wrist_yaw_link"]
+      future_steps: [0, 1]
+      noise_std: 0.008
+    fb_body_ori_err:
+      _target_: mimic_lite.diff_body_ori_future_local
+      body_names: [".*_toe_link", ".*_knee_link", ".*_wrist_yaw_link"]
+      future_steps: [0, 1]
+      noise_std: 0.03

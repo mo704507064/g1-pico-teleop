@@ -1,0 +1,40 @@
+# @package task.command
+# MimicLite 的 g1/mixture 去掉需要本地转换的两项 SONIC 数据（原配置里占 0.4 的权重），其余各项权重不变（程序会自动归一化）。
+# 全部数据由训练程序自动从 Hugging Face 下载。高动态子集的占比因此比原配置高（约 17%，原配置约 10%）。
+# 拷到 mimic-lite 的 cfg/task/motion/g1/，训练时加 task/motion=g1/mixture_hf
+windowed_next_window_device: current
+windowed_pin_window_load: true
+motion_cfgs:
+  lafan:
+    path: "hf://elijahgalahad/any4hdmi-g1-lafan"
+    weight: 0.2
+    full_motion: true
+  style100:
+    path: "hf://elijahgalahad/any4hdmi-g1-100style"
+    weight: 0.2
+    full_motion: true
+  ground_motion:
+    path: "hf://elijahgalahad/any4hdmi-g1-ground-motions"
+    weight: 0.05
+    full_motion: true
+  amass_hard:
+    path: "hf://elijahgalahad/any4hdmi-g1-amass-hard"
+    filenames_path: views/train_dynamic.txt
+    weight: 0.025
+    full_motion: true
+  extreme:
+    path: "hf://elijahgalahad/any4hdmi-g1-extreme-motions"
+    weight: 0.025
+    full_motion: true
+  extreme_demo:
+    path: "hf://elijahgalahad/any4hdmi-g1-extreme-demo"
+    weight: 0.025
+    full_motion: true
+  high_dynamic_sequences:
+    path: "hf://elijahgalahad/any4hdmi-g1-high-dynamic-sequences"
+    weight: 0.025
+    full_motion: true
+  real_pico:
+    path: "hf://elijahgalahad/any4hdmi-g1-real-pico"
+    weight: 0.05
+    full_motion: true

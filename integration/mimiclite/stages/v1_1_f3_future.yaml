@@ -1,0 +1,36 @@
+# @package _global_
+# 前瞻 60 ms + 两处“用真值监督外推”：
+#   1. student_f3_late：学生看到的最远一帧模拟“迟到后短外推”，教师和奖励读真值；
+#   2. algo.future_coef：训练时的预测头，从学生的潜变量预测教师的长指令（真值，看到 +16 步），部署时不导出。
+# 需要先打 future_head.patch，并在 mimic_lite/tasks/__init__.py 里加上 late_tracking 的导入。拷到 mimic-lite 的 cfg/stages/，用 stages=v1_1_f3_future 选择。
+# 对照组是 stages=v1_1_f3（同样的窗口，没有这两处）。只想要其中一处时：
+#   只要预测头：把三处 student_f3_late 换回 student_f3；只要模拟迟到：去掉三处 algo.future_* 两行。
+seed: 0
+stages:
+  - name: train
+    overrides:
+      - +exp=ppo_roa/train
+      - +task/patches=[teacher_future_t16,root_global_xyz,student_f3_late]
+      - total_iters=4000
+      - algo.train_every=32
+      - algo.future_coef=0.5
+      - algo.future_log_steps=[-8,-4,-2,0,1,2,3,4,8,12,16]
+    load_checkpoint_from_previous: false
+  - name: adapt
+    overrides:
+      - +exp=ppo_roa/adapt
+      - +task/patches=[teacher_future_t16,root_window_xyz,student_f3_late]
+      - total_iters=1000
+      - algo.train_every=16
+      - algo.future_coef=0.5
+      - algo.future_log_steps=[-8,-4,-2,0,1,2,3,4,8,12,16]
+    load_checkpoint_from_previous: true
+  - name: finetune
+    overrides:
+      - +exp=ppo_roa/finetune
+      - +task/patches=[teacher_future_t16,root_window_xyz,student_f3_late]
+      - total_iters=2000
+      - algo.train_every=32
+      - algo.future_coef=0.5
+      - algo.future_log_steps=[-8,-4,-2,0,1,2,3,4,8,12,16]
+    load_checkpoint_from_previous: true

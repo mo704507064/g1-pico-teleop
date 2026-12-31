@@ -1,0 +1,237 @@
+{
+ "格式": 1,
+ "说明": "由 tools/robot_from_logs.py 生成，含义见 pico2g1/robot_file.py；不要手改",
+ "evidence": {
+  "walks": 1,
+  "hung": 0,
+  "seconds": 207,
+  "files": [
+   "d.npz"
+  ]
+ },
+ "weight_kg": null,
+ "lag_ms": 12.0,
+ "stall": {
+  "per_min": 7.4,
+  "ms": [
+   60.0,
+   64.0,
+   72.0,
+   84.0,
+   100.0,
+   130.0,
+   180.0,
+   260.0,
+   360.0
+  ]
+ },
+ "提醒": [
+  "只有髋俯仰、膝、踝俯仰的出力是算出来的；髋侧摆、髋旋按前两个的平均，踝侧摆、腰、手臂按 1。吊着量过就都有了",
+  "没称重，按 33.3 公斤算；实际每重 1%，“出力”就应该大约高 1%"
+ ],
+ "joints": {
+  "left_hip_pitch_joint": {
+   "effort": 0.818,
+   "kp": 0.991,
+   "kd": 0.905,
+   "dry": 0.94,
+   "出力量过": true
+  },
+  "left_hip_roll_joint": {
+   "effort": 0.834,
+   "kp": 0.995,
+   "kd": 0.93,
+   "dry": 0.33,
+   "出力量过": false
+  },
+  "left_hip_yaw_joint": {
+   "effort": 0.834,
+   "kp": 0.991,
+   "kd": 0.921,
+   "dry": 0.61,
+   "出力量过": false
+  },
+  "left_knee_joint": {
+   "effort": 0.851,
+   "kp": 0.991,
+   "kd": 0.923,
+   "dry": 0.68,
+   "出力量过": true
+  },
+  "left_ankle_pitch_joint": {
+   "effort": 1.0,
+   "kp": 0.984,
+   "kd": 1.547,
+   "dry": 1.94,
+   "出力量过": true
+  },
+  "left_ankle_roll_joint": {
+   "effort": 1.0,
+   "kp": 0.986,
+   "kd": 0.574,
+   "dry": 1.0,
+   "出力量过": false
+  },
+  "right_hip_pitch_joint": {
+   "effort": 0.818,
+   "kp": 0.991,
+   "kd": 0.905,
+   "dry": 0.94,
+   "出力量过": true
+  },
+  "right_hip_roll_joint": {
+   "effort": 0.834,
+   "kp": 0.995,
+   "kd": 0.93,
+   "dry": 0.33,
+   "出力量过": false
+  },
+  "right_hip_yaw_joint": {
+   "effort": 0.834,
+   "kp": 0.991,
+   "kd": 0.921,
+   "dry": 0.61,
+   "出力量过": false
+  },
+  "right_knee_joint": {
+   "effort": 0.851,
+   "kp": 0.991,
+   "kd": 0.923,
+   "dry": 0.68,
+   "出力量过": true
+  },
+  "right_ankle_pitch_joint": {
+   "effort": 1.0,
+   "kp": 0.984,
+   "kd": 1.547,
+   "dry": 1.94,
+   "出力量过": true
+  },
+  "right_ankle_roll_joint": {
+   "effort": 1.0,
+   "kp": 0.986,
+   "kd": 0.574,
+   "dry": 1.0,
+   "出力量过": false
+  },
+  "waist_yaw_joint": {
+   "effort": 1.0,
+   "kp": 0.983,
+   "kd": 0.912,
+   "dry": 0.3,
+   "出力量过": false
+  },
+  "waist_roll_joint": {
+   "effort": 1.0,
+   "kp": 0.984,
+   "kd": 0.553,
+   "dry": 0.3,
+   "出力量过": false
+  },
+  "waist_pitch_joint": {
+   "effort": 1.0,
+   "kp": 0.986,
+   "kd": 1.711,
+   "dry": 0.3,
+   "出力量过": false
+  },
+  "left_shoulder_pitch_joint": {
+   "effort": 1.0,
+   "kp": 0.982,
+   "kd": 0.845,
+   "dry": 0.15,
+   "出力量过": false
+  },
+  "left_shoulder_roll_joint": {
+   "effort": 1.0,
+   "kp": 0.994,
+   "kd": 0.855,
+   "dry": 0.15,
+   "出力量过": false
+  },
+  "left_shoulder_yaw_joint": {
+   "effort": 1.0,
+   "kp": 0.951,
+   "kd": 0.828,
+   "dry": 0.15,
+   "出力量过": false
+  },
+  "left_elbow_joint": {
+   "effort": 1.0,
+   "kp": 0.967,
+   "kd": 0.839,
+   "dry": 0.15,
+   "出力量过": false
+  },
+  "left_wrist_roll_joint": {
+   "effort": 1.0,
+   "kp": 0.921,
+   "kd": 0.802,
+   "dry": 0.15,
+   "出力量过": false
+  },
+  "left_wrist_pitch_joint": {
+   "effort": 1.0,
+   "kp": 0.989,
+   "kd": 0.977,
+   "dry": 0.15,
+   "出力量过": false
+  },
+  "left_wrist_yaw_joint": {
+   "effort": 1.0,
+   "kp": 0.986,
+   "kd": 0.975,
+   "dry": 0.15,
+   "出力量过": false
+  },
+  "right_shoulder_pitch_joint": {
+   "effort": 1.0,
+   "kp": 0.982,
+   "kd": 0.845,
+   "dry": 0.15,
+   "出力量过": false
+  },
+  "right_shoulder_roll_joint": {
+   "effort": 1.0,
+   "kp": 0.994,
+   "kd": 0.855,
+   "dry": 0.15,
+   "出力量过": false
+  },
+  "right_shoulder_yaw_joint": {
+   "effort": 1.0,
+   "kp": 0.951,
+   "kd": 0.828,
+   "dry": 0.15,
+   "出力量过": false
+  },
+  "right_elbow_joint": {
+   "effort": 1.0,
+   "kp": 0.967,
+   "kd": 0.839,
+   "dry": 0.15,
+   "出力量过": false
+  },
+  "right_wrist_roll_joint": {
+   "effort": 1.0,
+   "kp": 0.921,
+   "kd": 0.802,
+   "dry": 0.15,
+   "出力量过": false
+  },
+  "right_wrist_pitch_joint": {
+   "effort": 1.0,
+   "kp": 0.989,
+   "kd": 0.977,
+   "dry": 0.15,
+   "出力量过": false
+  },
+  "right_wrist_yaw_joint": {
+   "effort": 1.0,
+   "kp": 0.986,
+   "kd": 0.975,
+   "dry": 0.15,
+   "出力量过": false
+  }
+ }
+}

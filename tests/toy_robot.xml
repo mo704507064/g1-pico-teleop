@@ -1,0 +1,57 @@
+<mujoco model="toy_humanoid">
+  <compiler angle="radian"/>
+  <worldbody>
+    <body name="pelvis" pos="0 0 0.8">
+      <freejoint name="floating_base_joint"/>
+      <inertial pos="0 0 0" mass="5" diaginertia="0.05 0.05 0.05"/>
+      <body name="torso_link" pos="0 0 0.15">
+        <joint name="waist_yaw_joint" axis="0 0 1" range="-1.5 1.5"/>
+        <inertial pos="0 0 0.15" mass="8" diaginertia="0.1 0.1 0.1"/>
+        <body name="left_shoulder_link" pos="0 0.2 0.3">
+          <joint name="left_shoulder_pitch_joint" axis="0 1 0" range="-2.5 2.5"/>
+          <inertial pos="0 0 -0.12" mass="1" diaginertia="0.01 0.01 0.01"/>
+          <body name="left_elbow_link" pos="0 0 -0.25">
+            <joint name="left_elbow_joint" axis="0 1 0" range="-1.0 2.0"/>
+            <inertial pos="0 0 -0.12" mass="1" diaginertia="0.01 0.01 0.01"/>
+            <body name="left_hand_link" pos="0 0 -0.25">
+              <inertial pos="0 0 0" mass="0.3" diaginertia="0.001 0.001 0.001"/>
+            </body>
+          </body>
+        </body>
+        <body name="right_shoulder_link" pos="0 -0.2 0.3">
+          <joint name="right_shoulder_pitch_joint" axis="0 1 0" range="-2.5 2.5"/>
+          <inertial pos="0 0 -0.12" mass="1" diaginertia="0.01 0.01 0.01"/>
+          <body name="right_elbow_link" pos="0 0 -0.25">
+            <joint name="right_elbow_joint" axis="0 1 0" range="-1.0 2.0"/>
+            <inertial pos="0 0 -0.12" mass="1" diaginertia="0.01 0.01 0.01"/>
+            <body name="right_hand_link" pos="0 0 -0.25">
+              <inertial pos="0 0 0" mass="0.3" diaginertia="0.001 0.001 0.001"/>
+            </body>
+          </body>
+        </body>
+      </body>
+      <body name="left_hip_link" pos="0 0.1 -0.05">
+        <joint name="left_hip_pitch_joint" axis="0 1 0" range="-2.0 2.0"/>
+        <inertial pos="0 0 -0.2" mass="3" diaginertia="0.03 0.03 0.03"/>
+        <body name="left_knee_link" pos="0 0 -0.35">
+          <joint name="left_knee_joint" axis="0 1 0" range="0.0 2.5"/>
+          <inertial pos="0 0 -0.2" mass="2" diaginertia="0.02 0.02 0.02"/>
+          <body name="left_foot_link" pos="0 0 -0.35">
+            <inertial pos="0 0 0" mass="0.5" diaginertia="0.002 0.002 0.002"/>
+          </body>
+        </body>
+      </body>
+      <body name="right_hip_link" pos="0 -0.1 -0.05">
+        <joint name="right_hip_pitch_joint" axis="0 1 0" range="-2.0 2.0"/>
+        <inertial pos="0 0 -0.2" mass="3" diaginertia="0.03 0.03 0.03"/>
+        <body name="right_knee_link" pos="0 0 -0.35">
+          <joint name="right_knee_joint" axis="0 1 0" range="0.0 2.5"/>
+          <inertial pos="0 0 -0.2" mass="2" diaginertia="0.02 0.02 0.02"/>
+          <body name="right_foot_link" pos="0 0 -0.35">
+            <inertial pos="0 0 0" mass="0.5" diaginertia="0.002 0.002 0.002"/>
+          </body>
+        </body>
+      </body>
+    </body>
+  </worldbody>
+</mujoco>
