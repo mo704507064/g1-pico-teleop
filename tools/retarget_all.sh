@@ -30,7 +30,7 @@ for d in "$DS"/*/; do n=$(basename "$d"); case $n in roto_*|ground-motions|real-
 TPY=""; for p in "${TORCH_PY:-}" python3 "$PY" python; do [ -n "$p" ] && "$p" -c "import torch, mujoco, numpy" 2> /dev/null && { TPY=$p; break; }; done; echo "   反推人体点用的 Python：${TPY:-没找到带 torch 的（只有机器人动作的来源会先不给转换网络，其余照做）}"
 FREE=$(df -Pk "$HOME" | tail -1 | awk '{print int($4/1048576)}'); echo "roto：$ROTO（$(git -C "$ROTO" rev-parse --short HEAD 2> /dev/null || echo 没有版本号)）；$CORES 核，可用内存 $GB GB，用 $WORKERS 个进程；剩余空间 $FREE GB（要 30 GB 左右）"; [ "$LIMIT" -gt 0 ] || [ "$FREE" -ge "${MIN_GB:-40}" ] || die "空间不够"
 if [ "$LIMIT" = 0 ] && [ "${TRIAL:-1}" = 1 ] && [ ! -f "$W/trial.done" ]; then
-    X=$HOME/retarget_v3_trial; for x in "$X"; do aside "$x"; done; mkdir -p "$W" "$X"
+    X=$HOME/retarget_v3_trial; mkdir -p "$W" "$X"                                                    # 上次试走做过的接着用
     LIMIT=${TRIAL_N:-12} W=$X/work FULL=$X/full SET=$X/set TAR=$X/set.tar PAIRS=$X/pairs PASTE=0 INV_STEPS=300 WORKERS=$WORKERS bash "$0" 2>&1 | tee "$X/trial.log" | grep --line-buffered -E '^[0-9-]+ [0-9:]+  [0-9]|!!|通过' | sed -u 's/^/   试走 | /'; [ "${PIPESTATUS[0]}" = 0 ] || { tail -30 "$X/trial.log" | cut -c1-300; die "试走没有走通，全量没有开始。把上面这些发给我"; }; touch "$W/trial.done"; say "试走通过（细节在 $X/trial.log），开始全量"
 fi
 L=$W/logs; mkdir -p "$W" "$L" "$W/lists" "$W/reports"; cd "$ROTO" || exit 1
@@ -62,15 +62,15 @@ if [ ! -f "$W/robot.ready" ]; then
     "$PY" "$T/retarget_robot_only.py" --datasets "$DS" --raw "$W/robot_in" --old "$OLD/clips" --bvh "$BVH" --out "$W/robot_in" --limit "$LIMIT" || die "准备机器人动作出错"; touch "$W/robot.ready"
 fi
 for d in "$W"/robot_in/roto_*/; do
-    n=$(basename "$d"); [ -f "$W/robot_$n.done" ] && continue
+    n=$(basename "$d"); [ -f "$W/robot_$n.done2" ] && continue
     PYTHONPATH=$R watched "$L/robot_$n.log" "$PY" -u -m pico2g1.roto_clean "$d" "$W/robot_solved" --robot "$G" --workers "$WORKERS" --warm-input || die "$n 重解出错，看 $L/robot_$n.log 的末尾"
     (cd "$d/motions" && ls | sed 's/\.npz$//') > "$W/lists/$n.txt"
-    PYTHONPATH=$R:tools "$PY" -u "$T/retarget_finish.py" --robot "$G" --solved "$W/robot_solved/$n" --stems "$W/lists/$n.txt" --prefix "$n" --out "$W/clips" --log "$W/reports/$n.jsonl" --old "$OLD/clips" --real-time --workers "$WORKERS" | sed 's/^/   /' || die "$n 收尾出错"; touch "$W/robot_$n.done"
+    PYTHONPATH=$R:tools "$PY" -u "$T/retarget_finish.py" --robot "$G" --solved "$W/robot_solved/$n" --stems "$W/lists/$n.txt" --prefix "$n" --out "$W/clips" --log "$W/reports/$n.jsonl" --old "$OLD/clips" --real-time --workers "$WORKERS" | sed 's/^/   /' || die "$n 收尾出错"; touch "$W/robot_$n.done2"
 done
 
 one_set() {  # 名字 BVH根目录 成品前缀 [站着的=1]
     local n=$1 root=$2 pre=$3 stand=${4:-0} S=$W/lists/$1.txt O=$W/solved/$1 D=$W/grounded/$1 P=$W/reports/$1 c=() f=${1%%_*}
-    [ -f "$W/$n.done" ] && { echo "   $n 已经做好"; return 0; }; [ -s "$S" ] || { say "   $n 没有要解的"; return 0; }
+    [ -f "$W/$n.done2" ] && { echo "   $n 已经做好"; return 0; }; [ -s "$S" ] || { say "   $n 没有要解的"; return 0; }
     say "5 [$n] roto 解 $(lines "$S") 段"; mkdir -p "$W/solved" "$W/grounded"
     watched "$L/solve_$n.log" "$PY" -u -m roto.cli run --stems "$S" --bvh-root "$root" --out "$O" --workers "$WORKERS" --robot "$G" --soma-rig "$RIG"; tail -1 "$L/solve_$n.log" | cut -c1-200 | sed 's/^/   /'
     [ "$(find "$O" -name '*.npz' | wc -l)" -ge $(( $(lines "$S") * 95 / 100 )) ] || die "$n 解出来的不到 95%，看 $L/solve_$n.log 和 $O/logs"
@@ -83,7 +83,7 @@ one_set() {  # 名字 BVH根目录 成品前缀 [站着的=1]
     if [ "$stand" = 1 ]; then "$PY" tools/support_check.py "$D" "${P}_solved.txt" --robot "$G" --csv "${P}_support.csv" --workers "$WORKERS" > "${P}_support.txt" 2>&1 || die "$n 站得住检查出错，看 ${P}_support.txt"; c+=(--support "${P}_support.csv"); fi
     "$PY" tools/train_stems.py "$S" "$O" "${c[@]}" > "$W/lists/${n}_use.txt" 2> "${P}_use.log" || die "$n 挑能用的出错，看 ${P}_use.log"; sed 's/^/   /' "${P}_use.log" | tail -12
     PYTHONPATH=$R:tools "$PY" -u "$T/retarget_finish.py" --robot "$G" --solved "$D" --stems "$W/lists/${n}_use.txt" --prefix "$pre" --out "$W/clips" --final "$W/final/$f" --log "${P}.jsonl" --bvh-root "$root" --old "$OLD/clips" --retry "$W/retry/$n" --workers "$WORKERS" | sed 's/^/   /' || die "$n 收尾出错"
-    touch "$W/$n.done"
+    touch "$W/$n.done2"
 }
 [ -d "$HS/lafan1" ] && one_set lafan1 "$HS" roto_lafan1; [ -d "$HS/100style" ] && one_set 100style "$HS" roto_100style; one_set bones_floor "$BVH" roto_bones_seed_sym; one_set bones_main "$BVH" roto_bones_seed_sym 1
 
@@ -119,15 +119,21 @@ pair lafan1 "$HS/lafan1" roto_lafan1 roto_lafan1; pair 100style "$HS/100style" r
 if [ ! -d "$PAIRS" ] || { [ -n "$TPY" ] && [ ! -d "$PAIRS/small" ]; }; then
     aside "$PAIRS"
     [ -d "$PAIRS.part" ] && aside "$PAIRS.part"
-    "$PY" - "$SET/lists/retarget.txt" "$W/pairs" "$PAIRS.part" <<'P' || die "整理配对出错"
-import os, sys
-L, src, out = sys.argv[1:4]; want = {}
+    "$PY" - "$SET/lists/retarget.txt" "$W/pairs" "$PAIRS.part" "$W/reports" "$T" <<'P' || die "整理配对出错"
+import glob, json, os, sys
+L, src, out, rep = sys.argv[1:5]; want = {}; cut = {}; sys.path.insert(0, sys.argv[5]); from retarget_finish import crop_pair, made
+for f in glob.glob(os.path.join(rep, "*.jsonl")):
+    for x in open(f, encoding="utf-8"):
+        r = json.loads(x)
+        cut.update({n.partition("__")[2]: (r["name"].partition("__")[2], i / 50, (j - 1) / 50) for n, (i, j) in zip(made(r), r.get("cut") or [])})
 for k in (x.strip() for x in open(L, encoding="utf-8")):
     a, _, b = k.partition("__"); want.setdefault({"roto_bones_seed_sym": "bones"}.get(a, a), set()).add(b)
 for d in sorted(os.listdir(src)):
     os.makedirs(os.path.join(out, d)); n = 0; h = {f[:-4] for f in os.listdir(os.path.join(src, d)) if f.endswith(".npz")}
-    for k in sorted(h & want.get(d, set())):
-        os.symlink(os.path.join(src, d, k + ".npz"), os.path.join(out, d, k + ".npz")); n += 1
+    for k in sorted(want.get(d, set())):
+        b, *t = cut.get(k, (k,))
+        if b in h:
+            f = os.path.join(out, d, k + ".npz"); crop_pair(os.path.join(src, d, b + ".npz"), f, *t) if t else os.symlink(os.path.join(src, d, k + ".npz"), f); n += 1
     print(f"   {d}：{n} 段（做了 {len(h)}，考题和坏的不放进来）")
 P
     if [ -n "$TPY" ]; then                                                                     # 没有真人数据的来源：用新的 BONES 配对学一个“机器人姿态 → 人体点”的小网络，再给它们补上人体点（在 CPU 上，不占显卡）

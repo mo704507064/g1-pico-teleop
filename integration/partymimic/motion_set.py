@@ -34,8 +34,8 @@ PASTED = ("arms_up", "arms_mix", "line", "cross"); SAME = ("near", "run"); LOW =
 
 
 def tails(k):
-    """一段动作在不同数据集里的共同名字：去掉镜像标记，取末尾两节以上的各种后缀；BONES 的“第几次”去掉（同一个人同一动作的其他次算同一个）"""
-    k = k[:-2] if k.endswith("_M") else k; p = k.split("__")[1:]; out = {"__".join(p[i:]) for i in range(max(1, len(p) - 1))}
+    """一段动作在不同数据集里的共同名字：去掉“剪过”和镜像的标记，取末尾两节以上的各种后缀；BONES 的“第几次”去掉（同一个人同一动作的其他次算同一个）"""
+    k = re.sub(r"__cut\d+$", "", k); k = k[:-2] if k.endswith("_M") else k; p = k.split("__")[1:]; out = {"__".join(p[i:]) for i in range(max(1, len(p) - 1))}
     if len(p) >= 2 and re.fullmatch(r"A\d+", p[-1]) and re.search(r"_\d{3}$", p[-2]):
         out |= {"__".join(p[i:-2] + [p[-2][:-4], p[-1]]) for i in range(len(p) - 1)}
     return out

@@ -83,6 +83,6 @@ bash g1_live/check.sh sensors     # 只读传感器，不发指令
 ```bash
 pip install -e ".[test]" && python -m pytest -q tests
 ```
-298 个通过，18 个因为缺外部代码、考试片段自动跳过。
+300 个通过，18 个因为缺外部代码、考试片段自动跳过。
 
 用到的别人的代码和许可见 `third_party/README.md`。

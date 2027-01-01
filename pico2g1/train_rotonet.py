@@ -138,7 +138,7 @@ def split_by_motion(pairs, val_frac=0.02, seed=0):
     import hashlib
     tr, va = [], []
     for p in pairs:
-        base = p["name"][:-2] if p["name"].endswith("_M") else p["name"]
+        base = p["name"].partition("__cut")[0]; base = base[:-2] if base.endswith("_M") else base      # 同一段剪出来的几截也在同一边
         h = int(hashlib.md5(f"{seed}:{base}".encode()).hexdigest()[:8], 16) / 0xFFFFFFFF
         (va if h < val_frac else tr).append(p)
     return tr, va
