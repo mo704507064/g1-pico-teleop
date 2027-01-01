@@ -1,4 +1,4 @@
-"""动作这一侧：PICO 的样本 → 重定向网络 → 腿部保护、最小步宽、手腕、断流处理、手部保护 → 每 20 ms 一帧参考。
+"""动作这一侧：PICO 的样本 → 踩着的脚不动 → 重定向网络 → 腿部保护、最小步宽、手腕、断流处理、手部保护 → 每 20 ms 一帧参考。
 
 全部按传进来的时刻计算，自己不看时钟；实机、回放、仿真用的是同一份代码。
     core.add(t, body_pose)      来一个 PICO 样本：t 是换到本机时钟上的采样时刻（秒），body_pose (24, 7) 是 SDK 原样
@@ -14,6 +14,7 @@ from collections import deque
 import numpy as np
 
 from pico2g1 import rotonet as RN
+from pico2g1.foot_hold import FootHold, levels
 from pico2g1.gap_hold import GapHold, add, diff
 from pico2g1.hand_guard import HandGuard
 from pico2g1.leg_guard import LegGuard, points_at
@@ -83,13 +84,13 @@ class Frame:
 
 
 class MotionCore:
-    def __init__(self, models, body_xml, guard_xml, names=NAMES, threads=1, cross=False):
+    def __init__(self, models, body_xml, guard_xml, names=NAMES, threads=1, cross=False, hold=True):
         import mujoco
         import onnxruntime as ort
         o = ort.SessionOptions(); o.intra_op_num_threads = threads; o.inter_op_num_threads = 1; self.net = ort.InferenceSession(os.path.join(models, "retarget.onnx"), o, providers=["CPUExecutionProvider"]); self.ck = json.load(open(os.path.join(models, "retarget.json")))
         self.m = mujoco.MjModel.from_xml_path(body_xml); self.d = mujoco.MjData(self.m); self.mj = mujoco; self.ank = [b for b in range(self.m.nbody) if "ankle_roll" in self.m.body(b).name]
         self.names, self.k_len, self.NP, self.z_tgt = list(names), float(self.ck["k_len"]), int(self.ck["n_prev"]), float(self.ck["z_stand"])
-        self.leg_guard, self.step_guard, self.hand_guard, self.wrist = LegGuard(self.m), StepGuard(self.m), HandGuard(mujoco.MjModel.from_xml_path(guard_xml)), WristSolver(self.m); self.gap = GapHold(limit_s=GAP_S); self.place = Place(); self.cross = cross      # cross：不用最小步宽，脚可以交叉（要 T10 以后的策略，它自己会躲开另一条腿）
+        self.leg_guard, self.step_guard, self.hand_guard, self.wrist = LegGuard(self.m), StepGuard(self.m), HandGuard(mujoco.MjModel.from_xml_path(guard_xml)), WristSolver(self.m); self.gap = GapHold(limit_s=GAP_S); self.place = Place(); self.hold, self.foot_hold = hold, None; self.cross = cross      # cross：不用最小步宽，脚可以交叉（要 T10 以后的策略，它自己会躲开另一条腿）
         self.history = deque(maxlen=int(8 * 95)); self.s = Samples(self.ck.get("heading") == "stable"); self.cal = None; self.on = False; self.ref = None; self.lost = 0.0; self.merge = 1.0; self.forget()
 
     # ---- 网络 ----
@@ -146,9 +147,9 @@ class MotionCore:
             g2 = float(np.clip(g1 + (self.z_tgt - f1) * (g1 - g0) / (f1 - f0), g1 - 0.03, g1 + 0.03)); g0, f0, g1 = g1, f1, g2; Q1 = stand(g1); f1 = foot(Q1)
         cal.update(ground=g1, shift=self.z_tgt - f1 if abs(f1 - self.z_tgt) > 0.002 else 0.0); q = np.median(Q1, axis=0); q[3:7] /= np.linalg.norm(q[3:7]); q[2] += cal["shift"]; q[:2] = 0; q[3:7] = qmul(np.array([np.cos(-yaw_of(q[3:7]) / 2), 0, 0, np.sin(-yaw_of(q[3:7]) / 2)]), q[3:7])
         a, _ = self.wrist.solve(q, *self._hands(H[-1][1], yaw_of(np.median(Q1, axis=0)[3:7]))); self.wrist.reset(); self.stand = self.hand_guard.step(a); self.hand_guard.reset(); self.ref = self.stand.copy() if self.ref is None else self.ref
-        s = Samples(self.s.stable)
+        s = Samples(self.s.stable); self.foot_hold = FootHold(*levels(P, cal["low"])) if self.hold else None                 # PICO 里踩着的脚会被身体拖着滑，先还原（pico2g1/foot_hold.py）
         for h in list(self.history)[-KEEP:]:
-            s.add(h[0], h[1], RN.apply_foot_calibration(h[2][None], c)[0])
+            s.add(h[0], h[1], self._points(h[0], h[2]))
         self.s = s; self.on = False; self.forget(); return True, f"腿长 {100 * cal['leg']:.1f} cm，机器人站立时脚高 {1000 * f1:.1f} mm（目标 {1000 * self.z_tgt:.1f}）"
 
     def _hands(self, raw, yaw=0.0):
@@ -161,8 +162,12 @@ class MotionCore:
             return False
         P = RN.pico_anat((raw[None, :, :3] @ np.array([[1.0, 0, 0], [0, 0, -1.0], [0, 1.0, 0]]).T), self.names)[0]; self.history.append((t, raw, P))
         if self.cal is not None:
-            self.s.add(t, raw, RN.apply_foot_calibration(P[None], self.cal["foot"])[0])
+            self.s.add(t, raw, self._points(t, P))
         return True
+
+    def _points(self, t, P):
+        """一个样本的人体点：脚按标定修正，踩着的脚不让滑"""
+        P = RN.apply_foot_calibration(P[None], self.cal["foot"])[0]; return self.foot_hold(t, P) if self.hold else P
 
     def live(self, on):
         self.why = ""

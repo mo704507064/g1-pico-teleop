@@ -115,3 +115,40 @@ def flights(hr, h, w, f, off=0.02, top=0.03):
         if 3 <= z - x <= 30 and lo[x:z].max() > top and len(t) == z - x and t[0] > 25 and t[-1] < len(h) - 35:
             u = slice(t[0] - 3, t[-1] + 13); down = u.start + int(a[u].argmax()); down += int(np.argmax(a[down:] < 0.008)) if (a[down:] < 0.008).any() else 0; o.append((100 * lo[x:z].max(), 100 * a[u].max(), float(w[down: down + 20].max()) if down < len(w) else float("nan")))
     return o
+
+
+def running(hr, root, fast=1.8, off=0.015):
+    """参考里在跑的帧：一秒平均速度过 fast 米/秒，或者速度过 0.8 而且前后半秒里有双脚离地。hr (帧, 2) 鞋底高度；root (帧, 3) 骨盆位置"""
+    i = np.arange(len(root)); v = np.linalg.norm(root[np.minimum(i + 25, len(i) - 1), :2] - root[np.maximum(i - 25, 0), :2], axis=1); lo = hr.min(1) > off
+    fly = lo & np.r_[False, lo[:-1]]; return (v > fast) | ((v > 0.8) & (np.convolve(fly, np.ones(51), "same") > 0.5))
+
+
+def level(h, w=25):
+    """鞋底离“当时的地面”多高：减去前后半秒里低的那只脚的最低点。参考有时整个人飘着（12-27 那几段低的那只脚中位离地 2 厘米），不减的话飘的高度会算成抬脚"""
+    lo = np.pad(h.min(1), w, "edge"); return h - np.lib.stride_tricks.sliding_window_view(lo, 2 * w + 1).min(1)[:, None]
+
+
+def swings(hr, h, on, f, lo=0.015):
+    """参考里每一次摆腿（鞋底离地 lo 米以上、80 毫秒到 1 秒，多高都算；steps_of 只数 1–8 厘米的，跑步的摆腿不在里面）→ [(参考最高, 实际最高 厘米)]。on (参考帧,) 只数这些帧里的。参考从当时的地面算（level）；机器人飘不起来，直接用离地高度"""
+    o = []; hr = level(hr)
+    for s in (0, 1):
+        e = np.flatnonzero(np.diff(np.r_[0, hr[:, s] > lo, 0]))
+        for a, b in zip(e[::2], e[1::2]):
+            t = np.flatnonzero((f >= a) & (f < b))
+            if 4 <= b - a <= 50 and hr[a:b, s].max() > 0.02 and on[(a + b) // 2] and len(t) == b - a and t[0] > 25 and t[-1] < len(h) - 14:
+                o.append((100 * hr[a:b, s].max(), 100 * h[max(t[0] - 4, 0): t[-1] + 11, s].max()))
+    return o
+
+
+def wrap(x):
+    return (np.asarray(x) + 180) % 360 - 180
+
+
+def bearings(ref, own, f, on, late=4):
+    """朝向和位移。ref (参考帧, 5)、own (拍, 5)：骨盆 x、y（米）、骨盆朝向、左右脚掌朝向（度）；on (参考帧,) 只看这些帧。
+    → 骨盆朝向差（度，每拍）、其中参考转得快（每秒 60 度以上）的那些拍、两脚相对骨盆的朝向差（度，每拍两个）、(机器人, 参考) 沿参考前进方向走了多少米。机器人比参考晚 late 拍（电机和身体的滞后），先对齐再比，慢半拍不算朝向错"""
+    f = np.minimum(f, len(ref) - 1); t = np.arange(30, len(f)); r = ref[np.maximum(f[t] - late, 0)]; g = own[t]; ok = on[np.maximum(f[t] - late, 0)]
+    if ok.sum() < 10:
+        return np.zeros(0), np.zeros(0), np.zeros(0), (0.0, 0.0)
+    w = np.abs(np.gradient(np.unwrap(np.radians(ref[:, 2])))) * 50 * 180 / np.pi; w = np.convolve(np.pad(w, 5, "edge"), np.ones(11) / 11, "valid")[np.maximum(f[t] - late, 0)]; yaw = np.abs(wrap(g[:, 2] - r[:, 2])); toe = np.abs(wrap(wrap(g[:, 3:] - g[:, 2:3]) - wrap(r[:, 3:] - r[:, 2:3]))); a, b = np.maximum(f[t] - late - 5, 0), np.minimum(f[t] - late + 5, len(ref) - 1); d = ref[b, :2] - ref[a, :2]; n = np.linalg.norm(d, axis=1); go = ok & (n > 0.02) & (t >= 35) & (t + 5 < len(f))
+    u = d / np.maximum(n, 1e-6)[:, None]; e = own[np.minimum(t + 5, len(f) - 1), :2] - own[np.maximum(t - 5, 0), :2]; return yaw[ok], yaw[ok & (w > 60)], toe[ok].ravel(), (float((e * u).sum(1)[go].sum()), float(n[go].sum()))

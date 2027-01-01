@@ -1,0 +1,10 @@
+tools/train_v8.sh
+tools/eval_rotonet_heldout.py
+pico2g1/__init__.py
+pico2g1/train_rotonet.py
+pico2g1/rotonet.py
+pico2g1/model.py
+pico2g1/robot_fk.py
+pico2g1/pico_feet.py
+pico2g1/foot_hold.py
+pico2g1/bvh.py

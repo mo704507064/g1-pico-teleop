@@ -109,7 +109,7 @@ def test_extra_steps_are_counted():
 def test_card_verdict(capsys):
     assert SC.limit({"至多": "基准×1.05"}, 10) == ("至多", 10.5) and SC.limit({"至多": "基准+2"}, 10) == ("至多", 12) and SC.limit({"至少": 2.5}, None) == ("至少", 2.5) and SC.limit({"至多": "基准"}, 3) == ("至多", 3)
     good = {("robot", "fall"): 0, ("motor", "fall"): 5, "lift": 3.0, "low": 10, "kick": 90, "rock": .8, "bounce": 10, "flat": 60, "hop": 4, "width": 2, "tilt": 2, "wrist": 40, "ankle": 60, "extra": 2, "wob": 20.0, "acc": 40, "shake": 1, "full": 1, "hit": 0}
-    base = dict(good, extra=4, wob=30.0, shake=1.5, flat=35, hop=6); assert SC.grade(good, base) == [] and SC.grade(dict(good, lift=1.0, wrist=43, ankle=500), base) == ["手腕差 mm", "每步抬脚 cm"] and SC.grade(dict(good, rock=None), base) == ["落地后脚掌晃 °（没测到）"] and [r["组"] for r in SC.rules()][0] == "跟得快"; capsys.readouterr()
+    base = dict(good, extra=4, wob=30.0, shake=1.5, flat=35, hop=6); assert SC.grade(good, base) == [] and SC.grade(dict(good, lift=1.0, kick=60, wrist=43, ankle=500), base) == ["高抬腿够到参考的 %", "手腕差 mm"] and SC.grade(dict(good, rock=None), base) == ["落地后脚掌晃 °（没测到）"] and [r["组"] for r in SC.rules() if r.get("set") != "run"][0] == "跟得快" and SC.rules()[0]["set"] == "run"; capsys.readouterr()
 
 
 def test_a_policy_that_arrives_later_is_compared_in_step(tmp_path, capsys):

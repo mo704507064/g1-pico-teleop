@@ -28,6 +28,9 @@ if "--no-foot-calib" not in sys.argv:                    # 站立标定脚部：
 leg = float(np.median(RN.leg_length(P)))
 g_all = RN.ground_height(P); g = RN.ground_height(P[phase == 0]) if "--ground-all" not in sys.argv else g_all   # 站立时脚踝的高度：默认只用开头“站直不动”那一段来量
 print("standing ankle height: from the opening standing phase %.4f m, from the whole recording %.4f m (difference %.1f mm); using %.4f" % (RN.ground_height(P[phase == 0]), g_all, 1000 * (RN.ground_height(P[phase == 0]) - g_all), g))
+if "--foot-hold" in sys.argv:                            # 踩着的脚不让滑（pico2g1/foot_hold.py；真机程序默认开着）
+    from pico2g1.foot_hold import hold_all
+    P = hold_all(c, P, g)
 m = TR.load_kinematic_model(MJCF)
 bn = [mujoco.mj_id2name(m, mujoco.mjtObj.mjOBJ_BODY, b) for b in range(1, m.nbody)]; jn = [mujoco.mj_id2name(m, mujoco.mjtObj.mjOBJ_JOINT, j) for j in range(1, m.njnt)]
 ank = [i for i, n in enumerate(bn) if "ankle_roll" in n]; legs = [i for i, n in enumerate(jn) if any(k in n for k in ("hip", "knee", "ankle"))]

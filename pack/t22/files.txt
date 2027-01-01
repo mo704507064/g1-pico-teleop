@@ -29,3 +29,5 @@ pico2g1/score_card.py
 pico2g1/gait_marks.py
 pico2g1/gap_hold.py
 assets/g1_train_collision.xml
+integration/partymimic/go_turn.py
+integration/partymimic/run_exam_clips.py

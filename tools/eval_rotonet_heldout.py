@@ -30,6 +30,7 @@ def main(argv=None, printer=print):
     ap.add_argument("--also-no-anchor", action="store_true", help="每个数据集另外评一次“不做支撑脚定根”")
     ap.add_argument("--fix-human", action="store_true", help="先修正人体这边的腿长和地面高度（见 train_rotonet.repair_pairs）；新旧网络在同一批修正后的片段上比")
     ap.add_argument("--low", action="store_true", help="每个数据集另外挑出低姿态（跪、爬、趴、躺）超过两成的留出片段，只统计低姿态的时刻")
+    ap.add_argument("--pico-feet", action="store_true", help="有真人数据的数据集另外评三种输入：只过 foot_hold（真机的做法，好数据会被它带偏多少）；踩着的脚像 PICO 那样拖走 35%；拖走 35% 再过 foot_hold")
     ap.add_argument("--json", default=None)
     a = ap.parse_args(argv)
     import torch
@@ -65,6 +66,9 @@ def main(argv=None, printer=print):
             lp = [TR.crop_pair(lp[i], 20.0, r2) for i in r2.permutation(len(lp))[:60]]
             if lp:
                 conds = conds + (("，只看低姿态", dict(low_only=True, _pick=lp)),)
+        if a.pico_feet and not pick[0].get("pseudo"):
+            from pico2g1.pico_feet import worn
+            conds = conds + (("，脚过一遍 foot_hold（真机的做法）", dict(_pick=worn(pick, 0.0))), ("，踩着的脚拖走 35%（PICO 的毛病）", dict(_pick=worn(pick, 0.35, False))), ("，拖走 35% 再过 foot_hold（真机的情况）", dict(_pick=worn(pick, 0.35))))
         for tag, kw in conds:
             kw = dict(kw); pick_ = kw.pop("_pick", pick)
             r = TR.compare_reference_makers(cks, pick_, os.path.expanduser(a.mjcf), **{"anchor": True, **kw})

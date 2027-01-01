@@ -37,7 +37,7 @@ def summary(cases, prefix="这台真机，"):
 
 
 def by_kind(cases):
-    """走跑跳踢那一场 → {"跑.shake": 数, …, "fall": 除了走，一共摔几次}：同一类的几种情况按时间平均"""
+    """走跑跳踢那一场（move）→ {"跑.shake": 数, …, "fall": 除了走，一共摔几次}：同一类的几种情况按时间平均"""
     o = dict(fall=sum(c["fall"] for c in cases if not c["name"].startswith("走")))
     for k in KINDS:
         on = [c for c in cases if c["name"].startswith(k)]
@@ -45,6 +45,17 @@ def by_kind(cases):
             v = [(c[x], c["sec"]) for c in on if c.get(x) is not None and c[x] == c[x]]
             if v:
                 o[f"{k}.{x}"] = sum(a * b for a, b in v) / sum(b for _, b in v)
+    return o
+
+
+def by_run(cases):
+    """真走真跑那一场 → {"跑.share": 数, …}：走、跑按参考里那一刻分开（gait_marks.running），抬脚按摆腿次数平均，其余按时间"""
+    o = dict(fall=sum(c["fall"] for c in cases)); mean = lambda v: sum(a * b for a, b in v) / sum(b for _, b in v) if v else None
+    for k, n in (("walk", "走"), ("run", "跑")):
+        for x in ("share", "drag", "yaw", "turn", "toe", "way"):
+            o[f"{n}.{x}"] = mean([(c[f"{k}_{x}"], c[f"{k}_swings"]) for c in cases if c.get(f"{k}_swings", 0) >= 10 and c.get(f"{k}_{x}") is not None and c[f"{k}_{x}"] == c[f"{k}_{x}"]])
+    for x in ("late_leg", "late_arm", "fullness", "shake", "rock", "hop", "flat", "wob", "flown"):
+        o[x] = mean([(c[x], c["sec"]) for c in cases if c.get(x) is not None and c[x] == c[x]])
     return o
 
 
@@ -61,7 +72,9 @@ def grade(value, base, say=print, names=("新", "基准"), path=CARD):
     bad, group = [], None; say(f"{'':2}{names[1]:>10}{names[0]:>10}{'要求':>12}   ")
     for r in rules(path):
         k = (r["set"], r["key"]) if "set" in r else r["key"]; v, b = value.get(k), base.get(k) if base else None
-        if r.get("set") == "move" and not any(isinstance(q, tuple) and q[0] == "move" for q in value):
+        if r.get("set") != "run" and any(isinstance(q, tuple) and q[0] == "run" for q in value) and "shake" not in value:
+            continue                                                                     # 只考了真走真跑
+        if r.get("set") in ("move", "run") and not any(isinstance(q, tuple) and q[0] == r["set"] for q in value):
             continue                                                                     # 这一场没考
         note = "只记录" in r; d, x = ("至多", None) if note else limit(r, b)
         if r["组"] != group:
@@ -80,16 +93,16 @@ def main(argv=None):
         o = os.path.join(os.path.dirname(CARD), "sim.json"); json.dump({a[1]: like_real(json.load(open(a[2], encoding="utf-8"))[a[1]])}, open(o, "w", encoding="utf-8"), ensure_ascii=False, indent=1); return print("存在 " + o)
     ref, S = a[0], {}
     for p in a[1:]:
-        z = json.load(open(p, encoding="utf-8")); names = [c["name"] for c in next(iter(z.values()))]; kind = "robot" if any(n.startswith("这台真机") for n in names) else "move" if any(n.startswith("跑，") for n in names) else "motor"
+        z = json.load(open(p, encoding="utf-8")); names = [c["name"] for c in next(iter(z.values()))]; kind = "run" if any(n.startswith("真走真跑") for n in names) else "robot" if any(n.startswith("这台真机") for n in names) else "move" if any(n.startswith("跑，") for n in names) else "motor"
         for n, c in z.items():
-            if kind == "move":
-                S.setdefault(n, {}).update({("move", k): v for k, v in by_kind(c).items()}); continue
+            if kind in ("move", "run"):
+                S.setdefault(n, {}).update({(kind, k): v for k, v in (by_kind if kind == "move" else by_run)(c).items()}); continue
             s = summary(c); S.setdefault(n, {})[kind, "fall"] = s.pop("fall")
             if kind == "robot":
                 S[n].update(s)
     assert ref in S, f"结果里没有 {ref}"
     for n in S:
-        if n != ref and "shake" in S[n]:
+        if n != ref and ("shake" in S[n] or ("run", "shake") in S[n]):
             v, b = S[n], S[ref]; print(f"\n== {n} 和 {ref} 比 ==")
             if v.get("late_leg") is not None and b.get("late_leg") is not None:
                 print(f"比人晚：腿 {v['late_leg']:.0f} ms（{ref} {b['late_leg']:.0f}），手 {v['late_arm']:.0f} ms（{ref} {b['late_arm']:.0f}）")

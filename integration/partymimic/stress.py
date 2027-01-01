@@ -25,7 +25,7 @@ import numpy as np
 
 LEAD = 2                                                                              # 练过手臂提前的策略：考试和部署都让手臂提前这么多帧
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path[:0] = [HERE, os.path.join(HERE, "..", "..")]
-from pico2g1.gait_marks import extra_steps, flights, foot_marks, fullness, kicks, lateness, steps_of, touches, wobbles                            # noqa: E402,F401
+from pico2g1.gait_marks import bearings, extra_steps, flights, foot_marks, fullness, kicks, lateness, running, steps_of, swings, touches, wobbles                            # noqa: E402,F401
 
 # 名字、电机晚 ms、缓冲用到的已知帧数、断流 ms、推 m/s
 CASES = [("电机晚 0 ms", 0, 4, 0, 0), ("电机晚 10 ms", 10, 4, 0, 0), ("电机晚 20 ms", 20, 4, 0, 0), ("电机晚 30 ms", 30, 4, 0, 0), ("电机晚 40 ms", 40, 4, 0, 0),
@@ -54,7 +54,10 @@ ROBOT += [("这台 + 断流", 12, 4, -1, 0, dict(s=1.)), ("这台 + 推 0.5 m/s"
 # 走、跑、跳、踢（--set move）：按这台真机的参数表考，分开看快动作跟得多快、做得足不足、稳不稳。都是真人；跑 = 12-27 的两段小跑（最快 2.1 m/s），跳 = 12-18 的原地跳（人的脚离地最高 11 cm）
 KINDS = dict(走=("walk29", "walk0912", "day_10", "real06"), 跑=("jog", "day_14"), 跳=("real05",), 踢=("real04", "kick0912"))
 MOVE = [(f"{k}，{n}", x, 4, g, 0, dict(s=1., only=v)) for k, v in KINDS.items() for n, x, g in (("电机晚 10", 10, 0), ("电机晚 20", 20, 0), ("断流", 12, -1))]
-SETS = dict(move=MOVE, main=CASES, sensors=SENSORS, new=NEW, cross=CROSS, motor=MOTOR, real=REAL, robot=ROBOT)
+# 真走真跑（--set run --clips 目录）：roto 解出来、踩地的脚不滑的片段。move 里那两段“跑”是没戴脚踝追踪器的 GMR 结果，踩地的脚以身体速度的四成在滑，机器人不可能跟上，跑得好不好要看这一场
+RUN_KINDS = ("直跑", "快跑", "弯道跑", "跑着急转", "起停", "倒跑侧跑", "走着急转", "走__")                       # run_exam_clips.py 的分类；“走__”只要“走”这一类
+RUN = [(f"真走真跑：{k.strip('_')}，电机晚 {x}", x, 4, 0, 0, dict(s=1., only=k)) for k in RUN_KINDS for x in (10, 20)] + [("真走真跑：全部，断流", 12, 4, -1, 0, dict(s=1.)), ("真走真跑：全部，比这台差 30%", 20, 4, 0, 0, dict(s=1.3))]
+SETS = dict(run=RUN, move=MOVE, main=CASES, sensors=SENSORS, new=NEW, cross=CROSS, motor=MOTOR, real=REAL, robot=ROBOT)
 MIX = ("exam_real/real00", "exam_real/real03", "exam_new/arms_0", "exam_new/arms_1", "exam_new/arms_2", "exam_cross/real_0", "exam_cross/real_1", "exam_cross/jog_0")     # motor 用的动作：普通、举手走路、交叉步、小跑
 WALK = MIX + ("exam_new/walk29_0", "exam_new/walk29_1")                                 # real 用的动作：再加 2026-12-29 真机走得不稳的那两段（GMR 解算，里面有几次断流）
 FULL = WALK + ("exam_new/walk0912_0", "exam_new/kick0912_0")                            # robot 用的动作：再加 2026-09-12 录制里的走路转身、下蹲和三次踢腿（骨盆水平移动没录到，按支撑脚补回）
@@ -120,7 +123,7 @@ def imperfect(env, O, seed):
 
 
 def worker(a):
-    CASES = SETS[a.set]; opt = lambda ci, k, d=0.0: float((CASES[ci][5] if len(CASES[ci]) > 5 else {}).get(k, d))
+    CASES = [c for c in SETS[a.set] if not a.clips or any(x.startswith((c[5] if len(c) > 5 else {}).get("only", "")) for x in os.listdir(a.clips) if x.endswith(".npz"))]; opt = lambda ci, k, d=0.0: float((CASES[ci][5] if len(CASES[ci]) > 5 else {}).get(k, d))
     import inspect
     import textwrap
 
@@ -141,12 +144,12 @@ def worker(a):
     for old, new in (("lagged = self.randomize and self.lag_hi > 0", "lagged = True"), ("lag = torch.randint(self.lag_lo, self.lag_hi + 1, (self.N,), device=self.device)", "lag = self.lag_env.clone()")):
         assert src.count(old) == 1, "PartyMimic 的 step_core 和预期不同"
         src = src.replace(old, new)
-    if a.set in LISTS:
+    if a.set in LISTS or a.clips:
         old = "self.robot.set_joint_position_target(torch.where(k < lag, self.prev_target, target))"; assert src.count(old) == 1, "PartyMimic 的 step_core 和预期不同"
         src = src.replace(old, "self.robot.set_joint_position_target(self.slow(torch.where(k < lag, self.prev_target, target)))")
     d = {}; exec(compile(src, "lagged", "exec"), E.__dict__, d); TrackingSim.step_core = d["step_core"]
-    dev = a.device; torch.manual_seed(a.seed); robot = get_robot("g1mj"); robot = loose(robot) if a.set in LISTS else robot; ck = torch.load(a.ckpt[0].split("=", 1)[1], map_location=dev, weights_only=True); g = ck["args"]; K, H = g["goal_frames"], g["hist"]; own = bool(g.get("known_future")); assert K >= 3; slack = K - 3 if own and K > 3 and not a.tight else 0; lead = LEAD if g.get("arm_lead") and not a.tight else 0
-    files = [os.path.join(HERE, f + ".npz") for f in LISTS[a.set]] if a.set in LISTS else sorted(glob.glob(os.path.join(HERE, PAPER.get(a.set, "exam_real"), "*.npz"))); assert files, "没有考试用的动作"; only = lambda ci: (CASES[ci][5] if len(CASES[ci]) > 5 else {}).get("only", ""); gaps = sorted({c[3] for c in CASES}); live, lost, up = {}, {}, {}
+    dev = a.device; torch.manual_seed(a.seed); robot = get_robot("g1mj"); robot = loose(robot) if a.set in LISTS or a.clips else robot; ck = torch.load(a.ckpt[0].split("=", 1)[1], map_location=dev, weights_only=True); g = ck["args"]; K, H = g["goal_frames"], g["hist"]; own = bool(g.get("known_future")); assert K >= 3; slack = K - 3 if own and K > 3 and not a.tight else 0; lead = LEAD if g.get("arm_lead") and not a.tight else 0
+    files = sorted(glob.glob(os.path.join(a.clips, "*.npz"))) if a.clips else [os.path.join(HERE, f + ".npz") for f in LISTS[a.set]] if a.set in LISTS else sorted(glob.glob(os.path.join(HERE, PAPER.get(a.set, "exam_real"), "*.npz"))); assert files, "没有考试用的动作"; only = lambda ci: (CASES[ci][5] if len(CASES[ci]) > 5 else {}).get("only", ""); gaps = sorted({c[3] for c in CASES}); live, lost, up = {}, {}, {}
     with tempfile.TemporaryDirectory() as tmp:
         for f in files:
             z = dict(np.load(f)); n0 = os.path.basename(f)[:-4]; q = np.concatenate((z["body_pos_w"][:, 0], z["body_quat_w"][:, 0], z["joint_pos"]), 1).astype(float); live[n0] = z["joint_pos"].astype(np.float32); w4, x4, y4, z4 = q[:, 3:7].T; up[n0] = np.stack((2 * (x4 * z4 - w4 * y4), 2 * (y4 * z4 + w4 * x4), 1 - 2 * (x4 ** 2 + y4 ** 2)), 1)
@@ -186,19 +189,19 @@ def worker(a):
                     x = torch.where((W == w_)[:, None], extended(f, w_), x)
             return x
 
-    env = TrackingSim(make_sim(robot), N, robot, lib, mdp, dev, eval_mode=True, randomize=True); env.push_enabled = False; a.set in LISTS and imperfect(env, [dict(CASES[ci][5]) for ci, _, _ in plan], a.seed); back = torch.where(L > 0, (L - 1) // 4, 0); env.lag_env = L - 4 * back; env.set_act_lag(0, 4); B = int(back.max()) + 1
+    env = TrackingSim(make_sim(robot), N, robot, lib, mdp, dev, eval_mode=True, randomize=True); env.push_enabled = False; (a.set in LISTS or a.clips) and imperfect(env, [dict(CASES[ci][5]) for ci, _, _ in plan], a.seed); back = torch.where(L > 0, (L - 1) // 4, 0); env.lag_env = L - 4 * back; env.set_act_lag(0, 4); B = int(back.max()) + 1
     col = lambda k, d=0.0: T([opt(ci, k, d) for ci, _, _ in plan], torch.float32); late = col("late").long(); offset = col("offset"); th = 2 * np.pi * torch.rand(N, device=dev); ax = torch.stack((th.cos(), th.sin(), 0 * th), -1); half = torch.deg2rad(col("tilt")) / 2
     tilt = quat_to_mat(torch.cat((half.cos()[:, None], ax * half.sin()[:, None]), -1)); mdp.obs_noise = mdp.obs_noise[None] * col("noise", 1.0)[:, None]; obs0 = mdp.obs; J = robot.num_joints; assert int(late.max()) <= 1
     mdp.obs = lambda S, *k: obs0((S[0], mm3(S[1], tilt), *S[2:]), *k)                    # 陀螺仪装歪：量到的身体朝向整体多转一点
     with torch.no_grad():
-        env.done_eval[:] = False; env.failed_eval[:] = False; env.reset(torch.arange(N, device=dev), lib.clip_start[cid].clone()); env.xi[:, 1: 1 + J] = torch.where((offset > 0)[:, None], (2 * torch.rand(N, J, device=dev) - 1) * offset[:, None], env.xi[:, 1: 1 + J]); prev = None; end = lib.clip_end[cid]; hist = None; Q, F, A, U, past = [], [], [], [], []; Z = []; import types; lat = lambda x, R: ((x[:, feet[0]] - x[:, feet[1]]) * yaw_mat(R)[:, :, 1]).sum(-1); act = env.robot.actuators; leg_u = torch.cat([torch.as_tensor(x.global_ctrl_ids, device=dev) for x in act]); leg_u = leg_u[[k for k, i in enumerate([int(i) for x in act for i in torch.as_tensor(x.target_ids).tolist()]) if any(n in robot.joint_names[i] for n in ("hip", "knee", "ankle"))]]; full = lambda: (env.sim.data.actuator_force[:, leg_u].abs() / env.sim.model.actuator_forcerange[:, leg_u, 1]).max(-1).values; from foot_work import NEW as FSRC; FW = types.ModuleType("partymimic.footwork"); FW.__package__ = "partymimic"; exec(compile(FSRC, "footwork", "exec"), FW.__dict__); feet = [robot.tracked_bodies.index(b) for b in FW.NAMES]; sole = FW.sole_points(robot, dev); FW.set_floor(lib, feet, *sole); t = 0
+        env.done_eval[:] = False; env.failed_eval[:] = False; env.reset(torch.arange(N, device=dev), lib.clip_start[cid].clone()); env.xi[:, 1: 1 + J] = torch.where((offset > 0)[:, None], (2 * torch.rand(N, J, device=dev) - 1) * offset[:, None], env.xi[:, 1: 1 + J]); prev = None; end = lib.clip_end[cid]; hist = None; Q, F, A, U, past = [], [], [], [], []; Z = []; Y = []; deg = lambda R: torch.rad2deg(torch.atan2(R[..., 1, 0], R[..., 0, 0])); import types; lat = lambda x, R: ((x[:, feet[0]] - x[:, feet[1]]) * yaw_mat(R)[:, :, 1]).sum(-1); act = env.robot.actuators; leg_u = torch.cat([torch.as_tensor(x.global_ctrl_ids, device=dev) for x in act]); leg_u = leg_u[[k for k, i in enumerate([int(i) for x in act for i in torch.as_tensor(x.target_ids).tolist()]) if any(n in robot.joint_names[i] for n in ("hip", "knee", "ankle"))]]; full = lambda: (env.sim.data.actuator_force[:, leg_u].abs() / env.sim.model.actuator_forcerange[:, leg_u, 1]).max(-1).values; from foot_work import NEW as FSRC; FW = types.ModuleType("partymimic.footwork"); FW.__package__ = "partymimic"; exec(compile(FSRC, "footwork", "exec"), FW.__dict__); feet = [robot.tracked_bodies.index(b) for b in FW.NAMES]; sole = FW.sole_points(robot, dev); FW.set_floor(lib, feet, *sole); t = 0
         while not bool(env.done_eval.all()):
             S = env.state(); o = env.observe(); now = o.clone(); o = o if prev is None else torch.cat((torch.where((late > 0)[:, None], prev[:, : 2 * J + 6], o[:, : 2 * J + 6]), o[:, 2 * J + 6: 3 * J + 6], torch.where((late > 0)[:, None], prev[:, 3 * J + 6:], o[:, 3 * J + 6:])), -1); prev = now; hist = o.unsqueeze(1).repeat(1, H, 1) if hist is None else torch.cat((hist[:, 1:], o.unsqueeze(1)), 1); alive = ~env.done_eval.clone(); act = pi(hist, goal(env.f)); past = (past or [act] * B)[1 - B:] + [act] if B > 1 else [act]
-            Q.append(S[4].cpu()); U.append(S[1][:, 2].cpu()); fb = kin.forward(*S); Z.append(torch.cat((FW.height(fb[0][:, feet], fb[1][:, feet], *sole), fb[1][:, feet][:, :, 2, :2].flatten(1), (lat(fb[0], S[1]) - lat(lib.bodies(env.f)[0], lib.root_R[env.f]))[:, None], full()[:, None], torch.rad2deg((S[3] - lib.root_w[env.f])[:, :2].norm(dim=-1))[:, None]), -1).cpu()); F.append(env.f.cpu()); A.append(alive.cpu()); env.step(torch.stack(past)[B - 1 - back, torch.arange(N, device=dev)]); env.a_prev.copy_(act); env.f = torch.minimum(env.f, end - 1); t += 1
+            Q.append(S[4].cpu()); U.append(S[1][:, 2].cpu()); fb = kin.forward(*S); Z.append(torch.cat((FW.height(fb[0][:, feet], fb[1][:, feet], *sole), fb[1][:, feet][:, :, 2, :2].flatten(1), (lat(fb[0], S[1]) - lat(lib.bodies(env.f)[0], lib.root_R[env.f]))[:, None], full()[:, None], torch.rad2deg((S[3] - lib.root_w[env.f])[:, :2].norm(dim=-1))[:, None]), -1).cpu()); Y.append(torch.cat((S[0][:, :2], deg(S[1])[:, None], deg(fb[1][:, feet])), -1).cpu()); F.append(env.f.cpu()); A.append(alive.cpu()); env.step(torch.stack(past)[B - 1 - back, torch.arange(N, device=dev)]); env.a_prev.copy_(act); env.f = torch.minimum(env.f, end - 1); t += 1
             if t % 150 == 100 and float(push.max()) > 0:
                 i = (push > 0).nonzero().flatten(); th = 2 * np.pi * torch.rand(len(i), device=dev); _, _, v, wv, _, _ = env.state(); v = v[i].clone(); v[:, 0] += push[i] * th.cos(); v[:, 1] += push[i] * th.sin(); env.robot.write_root_link_velocity_to_sim(torch.cat((v, wv[i]), -1), env_ids=i)
         failed = env.failed_eval.cpu().numpy()
-    Q, F, A, U, Z = (torch.stack(x).numpy() for x in (Q, F, A, U, Z)); soles, rootp = lib.sole_h.cpu().numpy(), lib.root_p.cpu().numpy(); ref = lib.q.cpu().numpy(); st, ln = lib.clip_start.cpu().numpy(), lib.clip_len.cpu().numpy(); cid, W = cid.cpu().numpy(), W.cpu().numpy(); joint = list(robot.joint_names); leg = [i for i, n in enumerate(joint) if any(x in n for x in ("hip", "knee", "ankle"))]
+    Q, F, A, U, Z, Y = (torch.stack(x).numpy() for x in (Q, F, A, U, Z, Y)); refy = lambda i0, i1: (lambda R: torch.cat((lib.root_p[i0:i1, :2], deg(lib.root_R[i0:i1])[:, None], deg(R[:, feet])), -1).cpu().numpy())(lib.bodies(torch.arange(i0, i1, device=dev))[1]); soles, rootp = lib.sole_h.cpu().numpy(), lib.root_p.cpu().numpy(); ref = lib.q.cpu().numpy(); st, ln = lib.clip_start.cpu().numpy(), lib.clip_len.cpu().numpy(); cid, W = cid.cpu().numpy(), W.cpu().numpy(); joint = list(robot.joint_names); leg = [i for i, n in enumerate(joint) if any(x in n for x in ("hip", "knee", "ankle"))]
     data = mujoco.MjData(m); adr = [m.jnt_qposadr[m.joint(n).id] for n in joint]; ids = [m.body(s + b).id for b in ("_ankle_roll_link", "_wrist_yaw_link") for s in ("left", "right")]; pel = m.body("pelvis").id; cache = {}
 
     def fk(q):
@@ -212,7 +215,7 @@ def worker(a):
     lc = types.ModuleType("partymimic.legclear"); lc.__package__ = "partymimic"; exec(compile(SRC, "legclear", "exec"), lc.__dict__); G = lc.LegGap(robot, "cpu")
     with torch.no_grad():
         close = np.concatenate([G.gap(torch.from_numpy(x).float()).numpy() for x in np.array_split(Q, max(1, Q.shape[0] * Q.shape[1] // 8192))]) < .002
-    out = [dict(name=c[0], n=0, fall=0, sec=0.0, hit=0.0, e=[], where=[], lift=[], land=[], kick=[], width=[], full=0.0, rlift=[], rland=[], rkick=[], extra=[], touch=[], wob=[], late=[], fly=[], slack=slack) for c in CASES]; walks = {}; own_fk = {}; rootz = lib.root_R[:, 2].cpu().numpy(); arm = [i for i, n in enumerate(joint) if any(x in n for x in ("shoulder", "elbow"))]
+    out = [dict(name=c[0], n=0, fall=0, sec=0.0, hit=0.0, e=[], where=[], lift=[], land=[], kick=[], width=[], full=0.0, rlift=[], rland=[], rkick=[], extra=[], touch=[], wob=[], go={k: dict(lift=[], yaw=[], turn=[], toe=[], way=[]) for k in ("walk", "run")}, late=[], fly=[], slack=slack) for c in CASES]; walks = {}; moves = {}; own_fk = {}; rootz = lib.root_R[:, 2].cpu().numpy(); arm = [i for i, n in enumerate(joint) if any(x in n for x in ("shoulder", "elbow"))]
     for i, (ci, n0, r) in enumerate(plan):
         c, n = out[ci], int(A[:, i].sum()); q = Q[:n, i]; f = F[:n, i] - st[cid[i]]; k = f + W[i]; y = live[n0]; ok = (k < len(y)) & (np.arange(n) > 25); x = ref[st[cid[i]]: st[cid[i]] + ln[cid[i]]]
         c["n"] += 1; c["fall"] += int(failed[i]); c["sec"] += n / 50; c["hit"] += float(close[:n, i].sum()) / 50; c["where"] += [f"{n0}@{n / 50:.1f}"] if failed[i] else []
@@ -222,6 +225,11 @@ def worker(a):
         if cid[i] not in walks:
             v = np.linalg.norm(rootp[np.minimum(np.arange(i0, i1) + 25, i1 - 1), :2] - rootp[np.maximum(np.arange(i0, i1) - 25, i0), :2], axis=1); walks[cid[i]] = (v > 0.15) & (rootp[i0: i1, 2] > 0.68)
         a1, a2 = foot_marks(soles[i0: i1], Z[:n, i, :2], np.degrees(np.arcsin(np.clip(Z[:n, i, 2:6], -1, 1))).reshape(n, 2, 2), walks[cid[i]], f); c["lift"] += a1; c["land"] += a2; c["full"] += float((Z[:n, i, 7] > .95).sum()) / 50; w = np.flatnonzero(walks[cid[i]][np.minimum(f, i1 - i0 - 1)] & (np.arange(n) > 25)); c["width"] += [(100 * np.abs(Z[w, i, 6]).sum(), len(w))]; c["kick"] += kicks(soles[i0: i1], Z[:n, i, :2], f)
+        if cid[i] not in moves:
+            rr = running(soles[i0: i1], rootp[i0: i1]); moves[cid[i]] = (refy(int(i0), int(i1)), dict(walk=walks[cid[i]] & ~rr, run=rr))
+        ry, part = moves[cid[i]]
+        for kind, on in part.items():
+            g_ = c["go"][kind]; g_["lift"] += swings(soles[i0: i1], Z[:n, i, :2], on, f); b_ = bearings(ry, Y[:n, i], f, on); g_["yaw"].append(b_[0]); g_["turn"].append(b_[1]); g_["toe"].append(b_[2]); g_["way"].append(b_[3])
         c["touch"] += touches(soles[i0: i1], Z[:n, i, :2], np.degrees(np.arcsin(np.clip(Z[:n, i, 2:6], -1, 1))).reshape(n, 2, 2), walks[cid[i]], f); c["extra"] += [extra_steps(soles[i0: i1], Z[:n, i, :2], walks[cid[i]], f)]; c["wob"] += wobbles(Z[:n, i, :2], Z[:n, i, 8], walks[cid[i]], f)
         hr, hz = soles[i0: i1] - soles[i0: i1].min(1, keepdims=True), Z[:n, i, :2] - Z[:n, i, :2].min(1, keepdims=True); b1, b2 = foot_marks(hr, hz, np.degrees(np.arcsin(np.clip(Z[:n, i, 2:6], -1, 1))).reshape(n, 2, 2), walks[cid[i]], f); c["rlift"] += b1; c["rland"] += b2; c["rkick"] += kicks(hr, hz, f)      # 真机记录没有身体高度，只能以低的那只脚为准：也这样算一份，留着和真机比
         if n0 not in cache:
@@ -231,6 +239,11 @@ def worker(a):
         s = np.flatnonzero(ok)[:: a.stride]; p = fk(q[s]); z = 1000 * np.linalg.norm(p - cache[n0][k[s]], axis=-1); zo = 1000 * np.linalg.norm(p - own_fk[cid[i]][f[s]], axis=-1); c["late"] += [(lateness(q[:, leg], y[:, leg], f, W[i]), lateness(q[:, arm], y[:, arm], f, W[i]), fullness(q[:, leg], y[:, leg], f, W[i]))]; c["fly"] += flights(soles[i0: i1], Z[:n, i, :2], Z[:n, i, 8], f); err = (q - x[np.minimum(f, len(x) - 1)])[:, leg]; sm = np.stack([np.convolve(err[:, j], np.ones(9) / 9, "same") for j in range(len(leg))], 1)
         c["e"].append((len(s), (z[:, :2] ** 2).mean(), (z[:, 2:] ** 2).mean(), (np.diff(q[:, leg], 2, axis=0) ** 2).mean() * 2500 ** 2, np.degrees(np.sqrt(((err - sm)[8:-8] ** 2).mean())) ** 2, (np.degrees(np.arccos(np.clip((U[:n, i][ok] * up[n0][k[ok]]).sum(1), -1, 1))) ** 2).mean(), (zo[:, :2] ** 2).mean(), (zo[:, 2:] ** 2).mean(), (np.degrees(np.arccos(np.clip((U[:n, i][ok] * rootz[i0 + f[ok]]).sum(1), -1, 1))) ** 2).mean()))
     for c in out:
+        g_ = c.pop("go")
+        for kind, d_ in g_.items():
+            l_, y_, t_, w_ = np.array(d_["lift"], float).reshape(-1, 2), np.concatenate(d_["yaw"] or [np.zeros(0)]), np.concatenate(d_["toe"] or [np.zeros(0)]), np.array(d_["way"], float).reshape(-1, 2).sum(0); nan = float("nan"); u_ = np.concatenate(d_["turn"] or [np.zeros(0)])
+            c.update({f"{kind}_swings": len(l_), f"{kind}_high_ref": float(np.median(l_[:, 0])) if len(l_) else nan, f"{kind}_high": float(np.median(l_[:, 1])) if len(l_) else nan, f"{kind}_share": 100 * float(np.median(l_[:, 1] / l_[:, 0])) if len(l_) else nan, f"{kind}_drag": 100 * float((l_[:, 1] < 0.3 * l_[:, 0]).mean()) if len(l_) else nan,
+                      f"{kind}_yaw": float(np.median(y_)) if len(y_) else nan, f"{kind}_yaw95": float(np.percentile(y_, 95)) if len(y_) else nan, f"{kind}_turn": float(np.median(u_)) if len(u_) > 25 else nan, f"{kind}_toe": float(np.median(t_)) if len(t_) else nan, f"{kind}_way": 100 * float(w_[0] / w_[1]) if w_[1] > 0.5 else nan})
         a1, a2, k = np.array(c.pop("rlift"), float).reshape(-1, 2), np.array(c.pop("rland"), float).reshape(-1, 2), c.pop("rkick"); c["rel"] = dict(lift_ref=float(np.median(a1[:, 0])), lift=float(np.median(a1[:, 1])), low=100 * float((a1[:, 1] < 1.5).mean()), rock=float(np.median(a2[:, 0])), bounce=100 * float(a2[:, 1].mean()), kick=float(np.median(k)) if k else None) if len(a1) and len(a2) else {}
         a1, a2 = np.array(c.pop("lift"), float).reshape(-1, 2), np.array(c.pop("land"), float).reshape(-1, 2); x = np.array(c.pop("extra"), float).reshape(-1, 2).sum(0); c["extra"] = float(x[0] / max(x[1] / 3000, 1e-6)) if x[1] else float("nan"); c["wsec"] = float(x[1] / 50); c["wob"] = float(np.median(c["wob"])) if c["wob"] else float("nan"); k, w = c.pop("kick"), np.array(c.pop("width"), float).reshape(-1, 2).sum(0); c.update(kicks=len(k), kick=float(np.median(k)) if k else float("nan"), width=float(w[0] / max(w[1], 1)), full=100 * c["full"] / max(c["sec"], 1e-6)); some = lambda x, g: float(g(x)) if len(x) else float("nan")
         c.update(steps=len(a1), lift_ref=some(a1[:, 0], np.median), lift=some(a1[:, 1], np.median), low=some(a1[:, 1] < 1.5, lambda x: 100 * x.mean()), lands=len(a2), rock=some(a2[:, 0], np.median), bounce=some(a2[:, 1], lambda x: 100 * x.mean())); a3 = np.array(c.pop("touch"), float).reshape(-1, 2); c.update(flat=some(a3[:, 0], lambda x: 100 * x.mean()), hop=some(a3[:, 1], lambda x: 100 * x.mean()))
@@ -241,20 +254,28 @@ def worker(a):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); ap.add_argument("--ckpt", nargs="+", required=True, help="名字=检查点"); ap.add_argument("--out", default="stress.json"); ap.add_argument("--repeats", type=int, default=8); ap.add_argument("--device", default="cuda:0"); ap.add_argument("--seed", type=int, default=0)
-    ap.add_argument("--stride", type=int, default=2, help="算手脚误差时每几拍取一拍"); ap.add_argument("--set", choices=list(SETS), default="main"); ap.add_argument("--one", action="store_true"); ap.add_argument("--tight", action="store_true", help="缓冲更长的策略也按 75 ms 考（名字里写 @75 时自动加）"); a = ap.parse_args()
+    ap.add_argument("--stride", type=int, default=2, help="算手脚误差时每几拍取一拍"); ap.add_argument("--set", choices=list(SETS), default="main"); ap.add_argument("--one", action="store_true"); ap.add_argument("--clips", default=None, help="--set run 用的动作目录"); ap.add_argument("--tight", action="store_true", help="缓冲更长的策略也按 75 ms 考（名字里写 @75 时自动加）"); a = ap.parse_args()
+    if a.set == "run" and not a.clips:
+        raise SystemExit("--set run 要给 --clips 目录")
     if a.one:
         return worker(a)
     res = {}
     for spec in a.ckpt:
-        name, path = spec.split("=", 1); part = os.path.abspath(a.out) + f".{name}"; r = subprocess.run([sys.executable, os.path.abspath(__file__), "--one", "--ckpt", f"{name}={os.path.abspath(path)}", "--out", part, "--repeats", str(a.repeats), "--device", a.device, "--seed", str(a.seed), "--stride", str(a.stride), "--set", a.set] + (["--tight"] if name.endswith("@75") else []), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        name, path = spec.split("=", 1); part = os.path.abspath(a.out) + f".{name}"; r = subprocess.run([sys.executable, os.path.abspath(__file__), "--one", "--ckpt", f"{name}={os.path.abspath(path)}", "--out", part, "--repeats", str(a.repeats), "--device", a.device, "--seed", str(a.seed), "--stride", str(a.stride), "--set", a.set] + (["--clips", os.path.abspath(a.clips)] if a.clips else []) + (["--tight"] if name.endswith("@75") else []), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         if r.returncode:
             print(r.stdout[-3000:]); raise SystemExit(f"{name} 没测成")
-        res[name] = json.load(open(part)); print(f"\n{name}（每行是“摔的次数 / 总次数”）" + ("" if a.set == "move" else f"\n{'摔':>9}{'每分钟摔':>7}{'脚踝mm':>7}{'手腕mm':>7}{'腿加速度':>6}{'腿抖°':>7}{'腿碰%':>7}{'倾斜°':>7}{'抬脚cm':>8}{'太低%':>6}{'落地晃°':>6}{'弹起%':>6}{'平着落%':>6}{'自己弹%':>6}{'高抬%':>6}{'脚距cm':>6}{'力满%':>6}{'多踩/分':>6}{'落地晃速':>5}{'腿晚ms':>6}{'手晚ms':>6}   情况"), flush=True); res[name][0].get("slack") and print(f"  （{name} 的缓冲比下面写的都长 {20 * res[name][0]['slack']} ms；脚踝、倾斜是和此刻的人比，等得久自然大，对齐以后脚踝 {np.mean([c['ankle_own'] for c in res[name]]):.1f} mm）", flush=True)
-        if a.set == "move":
+        res[name] = json.load(open(part)); print(f"\n{name}（每行是“摔的次数 / 总次数”）" + ("" if a.set in ("move", "run") else f"\n{'摔':>9}{'每分钟摔':>7}{'脚踝mm':>7}{'手腕mm':>7}{'腿加速度':>6}{'腿抖°':>7}{'腿碰%':>7}{'倾斜°':>7}{'抬脚cm':>8}{'太低%':>6}{'落地晃°':>6}{'弹起%':>6}{'平着落%':>6}{'自己弹%':>6}{'高抬%':>6}{'脚距cm':>6}{'力满%':>6}{'多踩/分':>6}{'落地晃速':>5}{'腿晚ms':>6}{'手晚ms':>6}   情况"), flush=True); res[name][0].get("slack") and print(f"  （{name} 的缓冲比下面写的都长 {20 * res[name][0]['slack']} ms；脚踝、倾斜是和此刻的人比，等得久自然大，对齐以后脚踝 {np.mean([c['ankle_own'] for c in res[name]]):.1f} mm）", flush=True)
+        if a.set in ("move", "run"):
             print(f"{'摔':>8}{'腿晚ms':>7}{'手晚ms':>7}{'做足%':>7}{'腿抖°':>7}{'抬脚cm':>9}{'高抬%':>7}{'落地晃°':>7}{'弹起%':>7}{'平着落%':>6}{'自己弹%':>6}{'落地晃速':>6}{'腾空 参考/实际cm':>13}{'腾起来%':>7}{'腾空落地晃速':>7}{'手腕mm':>7}   情况")
-        for c in res[name] if a.set == "move" else []:
+        for c in res[name] if a.set in ("move", "run") else []:
             print(f"{c['fall']:>4}/{c['n']:<4}{c['late_leg']:>8.0f}{c['late_arm']:>8.0f}{c['fullness']:>9.0f}{c['shake']:>9.2f}{c['lift']:>7.1f}/{c['lift_ref']:.1f}{c['kick']:>9.0f}{c['rock']:>10.2f}{c['bounce']:>9.0f}{c['flat']:>9.0f}{c['hop']:>9.0f}{c['wob']:>10.0f}{c['fly_ref']:>14.1f}/{c['fly']:.1f}{c['flown']:>10.0f}{c['fly_wob']:>11.0f}{c['wrist']:>10.1f}   {c['name']}" + ("   " + "，".join(sorted(c["where"])[:4]) if c["where"] else ""), flush=True)
-        for c in res[name] if a.set != "move" else []:
+        if a.set in ("move", "run"):
+            print("  走和跑分开（按参考里那一刻在走还是在跑；抬脚 = 每次摆腿的最高点，拖着 = 抬不到人的三成）\n" + f"{'次数':>8}{'抬脚 人/机器人cm':>12}{'够到%':>6}{'拖着%':>6}{'朝向差° 平时/转身':>13}{'脚尖朝向差°':>7}{'走出的路%':>7}   情况")
+        for c in res[name] if a.set in ("move", "run") else []:
+            for k_, n_ in (("walk", "走"), ("run", "跑")):
+                if c[k_ + "_swings"] >= 10:
+                    print(f"{c[k_ + '_swings']:>9}{c[k_ + '_high_ref']:>12.1f}/{c[k_ + '_high']:.1f}{c[k_ + '_share']:>12.0f}{c[k_ + '_drag']:>9.0f}{c[k_ + '_yaw']:>12.1f}/{c[k_ + '_turn']:.1f}{c[k_ + '_toe']:>13.1f}{c[k_ + '_way']:>12.0f}   {n_}的时候｜{c['name']}", flush=True)
+        for c in res[name] if a.set not in ("move", "run") else []:
             print(f"{c['fall']:>5}/{c['n']:<4}{c['per_min']:>10.2f}{c['ankle']:>9.1f}{c['wrist']:>9.1f}{c['acc']:>10.1f}{c['shake']:>8.2f}{c['hit']:>9.1f}{c['tilt']:>9.2f}{c['lift']:>5.1f}/{c['lift_ref']:.1f}{c['low']:>8.0f}{c['rock']:>9.2f}{c['bounce']:>8.0f}{c['flat']:>9.0f}{c['hop']:>9.0f}{c['kick']:>8.0f}{c['width']:>8.1f}{c['full']:>8.1f}{c['extra']:>8.1f}{c['wob']:>8.0f}{c['late_leg']:>9.0f}{c['late_arm']:>8.0f}   {c['name']}" + ("   " + "，".join(sorted(c["where"])[:4]) if c["where"] else ""), flush=True)
     json.dump(res, open(a.out, "w"), ensure_ascii=False, indent=1)
 

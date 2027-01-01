@@ -5,7 +5,7 @@
 | 进程 | 做什么 | 挂了会怎样 |
 |---|---|---|
 | `run_pico` | 不停地读 PICO，每个样本发一次 | 当作断流：参考减速停住，久了回站立 |
-| `run_motion` | 样本 → v7 → 腿部保护、最小步宽、手腕、断流处理、手部保护 → 每 20 ms 一帧参考 | 控制进程自己把参考减速停住，0.5 秒后慢慢回站立 |
+| `run_motion` | 样本 → 踩着的脚不让滑（`pico2g1/foot_hold.py`）→ v7 → 腿部保护、最小步宽、手腕、断流处理、手部保护 → 每 20 ms 一帧参考 | 控制进程自己把参考减速停住，0.5 秒后慢慢回站立 |
 | `run_control` | 机器人状态 → 策略 → 电机目标角；状态机和保护 | 不再发指令（见“没验证的”） |
 | `run_sim` | 仿真的 G1，代替真机 | — |
 
@@ -27,6 +27,7 @@
 | `python -m g1_live.view 日志.npz` | 回放记录（`record.py` 存的） |
 | `python -m g1_live.score 日志.npz` | 用评分表 `robot/card.json` 的指标给真机记录打分，和仿真成绩 `robot/sim.json` 逐项比；差 25% 以上会标出来 |
 | `python tools/robot_from_logs.py --models models --walk 日志.npz --hung …_motor_fit.npz --weight 公斤` | 从真机记录更新参数表 `robot/g1.json`（训练、考试、仿真都用它） |
+| `HOLD=0 bash start.sh …` | 关掉“踩着的脚不让滑”，只用来对比；`python -m g1_live.check_feet --models models --rec 录制.npz` 量滑多少 |
 | `LIKE=1 bash start.sh sim` | 仿真的电机按 `robot/g1.json` 来，默认是理想电机 |
 
 `models/` 要有 policy.onnx、policy.json、retarget.onnx、retarget.json，由 `export_models.py` 导出（要 torch 和 PartyMimic）。完整步骤见《G1遥操作测试验证部署方案.docx》。

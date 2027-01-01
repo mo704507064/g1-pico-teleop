@@ -16,6 +16,7 @@
 # T18 = 跟人的姿势 + 跟人的动态（human_scale.py，打在 $OUT/partymimic_x12）：没有手写的走路打分、没有自动调权重；腿和腰怎么动和同一时刻的真人比，按快慢分开，用真人自己的大小当尺子（从动作库算）。--human 2。脚踝不再单独打分。T18b = --human 5，看动态占多少合适。75 ms 缓冲和 T16 一样
 # T19 = T18 + 脚掌平着落地（flat_foot.py，打在 $OUT/partymimic_x13）：策略看到的参考不变，训练里拿来比的脚换成放平的。T19b = T18b + 同样的改动
 # T20 = T19 的打分改对（how_much.py，打在 $OUT/partymimic_x14）：T18/T19 的尺子让“少动”占便宜，脚抬不起来；改成动多大、什么时候动、多出来的抖分开算。抖占 2 份；T20b 占 1 份
+# T22b = T20b + 动态占 5 份（以前 2 份）；T22 = T22b + 打分多一组“走了多远、朝哪转”（go_turn.py，打在 $OUT/partymimic_x15；一共 6.25 份，原来每组的分量和 T22b 一样）；T22c = T22 + 训练 40000 步、学习率走完。每版只多改一样
 # T21 = T20 的训练方法 + 统一动作集（motion_set.py：所有来源过完 roto 的动作，同一套规则挑选，$OUT/motion_set/policy）+ 训练 60000 步（以前 12000）
 # 真机配方就是 PartyMimic 仓库的默认参数：电机指令晚 5–20 ms，惯量、阻尼、接触随机，手腕按骨盆系打分；PD 增益不改。--goal_frames 3 = 参考最远到 60 ms，配 75 ms 缓冲。
 # 需要：$PARTY（PartyMimic 仓库和它的 .venv，只读不改）、$ROTO（从下载服务器拷来的 lib_t4、lists、holdout）。
@@ -38,19 +39,19 @@ lib() {  # 每一版的动作库
         T4|T6|T7|T8) echo "$ROTO/lib_t4";;
         T9) echo "$OUT/lib_t9";;
         T10|T10b|T11|T11b|T12|T12b|T13|T13b) echo "$OUT/lib_t10";;
-        T14|T14b|T15|T16|T17|T17b|T18|T18b|T19|T19b|T20|T20b) echo "$OUT/lib_t14";;
+        T14|T14b|T15|T16|T17|T17b|T18|T18b|T19|T19b|T20|T20b|T22b|T22|T22c) echo "$OUT/lib_t14";;
         T21) echo "$OUT/motion_set/policy";;
-        *) die "不认识 $1（可用 T1 T2 T3 T4 T6 T7 T8 T9 T10 T10b T11 T11b T12 T12b T13 T13b T14 T14b T15 T16 T17 T17b T18 T18b T19 T19b T20 T20b T21）" >&2; exit 1;;
+        *) die "不认识 $1（可用 T1 T2 T3 T4 T6 T7 T8 T9 T10 T10b T11 T11b T12 T12b T13 T13b T14 T14b T15 T16 T17 T17b T18 T18b T19 T19b T20 T20b T22b T22 T22c T21）" >&2; exit 1;;
     esac
 }
-for r in "${RUNS[@]}"; do case $r in T3|T4|T6|T7|T8|T9|T10|T10b|T11|T11b|T12|T12b|T13|T13b|T14|T14b|T15|T16|T17|T17b|T18|T18b|T19|T19b|T20|T20b|T21)
+for r in "${RUNS[@]}"; do case $r in T3|T4|T6|T7|T8|T9|T10|T10b|T11|T11b|T12|T12b|T13|T13b|T14|T14b|T15|T16|T17|T17b|T18|T18b|T19|T19b|T20|T20b|T22b|T22|T22c|T21)
     [ -d "$ROTO/lib_t4" ] && [ -f "$ROTO/lists/t3.txt" ] || die "没有 $ROTO/lib_t4 和 lists：先从下载服务器拷过来"
     n=$(find "$ROTO/lib_t4/" -name '*.npz' | wc -l); [ "$n" = "$(wc -l < "$ROTO/lists/t4.txt")" ] && [ -z "$(find "$ROTO/lib_t4/" -xtype l -print -quit)" ] || die "$ROTO/lib_t4 有 $n 段，清单是 $(wc -l < "$ROTO/lists/t4.txt") 段，或有断掉的链接：没拷完"
     if [ ! -d "$OUT/lib_t3" ]; then mkdir -p "$OUT/lib_t3.part" && sed "s#^#$ROTO/lib_t4/#; s#\$#.npz#" "$ROTO/lists/t3.txt" | tr '\n' '\0' | xargs -0 -r ln -sf -t "$OUT/lib_t3.part" && mv "$OUT/lib_t3.part" "$OUT/lib_t3" || die "做 lib_t3 出错"; fi
     [ "$(find -L "$OUT/lib_t3" -name '*.npz' -type f | wc -l)" = "$(wc -l < "$ROTO/lists/t3.txt")" ] || die "$OUT/lib_t3 的段数和清单不同";; esac; done
 
 PX=$PARTY; X=$OUT/partymimic_x2
-case " ${RUNS[*]} " in *" T6 "*|*" T7 "*|*" T8 "*|*" T9 "*|*" T10 "*|*" T10b "*|*" T11 "*|*" T11b "*|*" T12 "*|*" T12b "*|*" T13 "*|*" T13b "*|*" T14 "*|*" T14b "*|*" T15 "*|*" T16 "*|*" T17 "*|*" T17b "*|*" T18 "*|*" T18b "*|*" T19 "*|*" T19b "*|*" T20 "*|*" T20b "*|*" T21 "*) 
+case " ${RUNS[*]} " in *" T6 "*|*" T7 "*|*" T8 "*|*" T9 "*|*" T10 "*|*" T10b "*|*" T11 "*|*" T11b "*|*" T12 "*|*" T12b "*|*" T13 "*|*" T13b "*|*" T14 "*|*" T14b "*|*" T15 "*|*" T16 "*|*" T17 "*|*" T17b "*|*" T18 "*|*" T18b "*|*" T19 "*|*" T19b "*|*" T20 "*|*" T20b "*|*" T22b "*|*" T22 "*|*" T22c "*|*" T21 "*) 
     [ -d "$X" ] || { git clone -q "$PARTY" "$X.part" && git -C "$X.part" checkout -q $COMMIT && mv "$X.part" "$X"; } || die "拷贝 PartyMimic 出错"
     "$PY" "$R/integration/partymimic/improve.py" "$X" || die "打改动出错";; esac
 [ -f "$X/.improved" ] && PX=$X                                                         # 考试用打过改动的那份：不开开关时和原版逐位相同
@@ -76,8 +77,8 @@ X7=$OUT/partymimic_x7
 case " ${RUNS[*]} " in *" T13 "*|*" T13b "*)
     [ ! -e "$X7.part" ] || mv "$X7.part" "$X7.part_old_$(date +%m%d_%H%M%S)"; [ -d "$X7" ] || { git clone -q "$PARTY" "$X7.part" && git -C "$X7.part" checkout -q $COMMIT && for f in improve lag_aware leg_clear motor_model foot_work; do "$PY" "$R/integration/partymimic/$f.py" "$X7.part" || exit 1; done && mv "$X7.part" "$X7"; } || die "拷贝 PartyMimic、打改动出错"
     [ -f "$X7/.foot_work" ] || die "$X7 没有打上抬脚、落脚的改动"; [ -d "$OUT/lib_t10" ] || die "没有 $OUT/lib_t10：T10 没在这台机器上训过";; esac
-X8=$OUT/partymimic_x8; FILE=$R/robot/g1.json; CARD=$R/robot/card.json; T11PT=${T11PT:-$OUT/upload/T11.pt}; X9=$OUT/partymimic_x9; REF=$OUT/card_ref_$(cat "$FILE" "$CARD" 2>/dev/null | sha256sum | cut -c1-8).json; REF9=${REF%.json}_t15.json; X10=$OUT/partymimic_x10; REF10=${REF%.json}_t16.json; X12=$OUT/partymimic_x12; X13=$OUT/partymimic_x13; X14=$OUT/partymimic_x14
-case " ${RUNS[*]} " in *" T14 "*|*" T14b "*|*" T15 "*|*" T16 "*|*" T17 "*|*" T17b "*|*" T18 "*|*" T18b "*|*" T19 "*|*" T19b "*|*" T20 "*|*" T20b "*|*" T21 "*)
+X8=$OUT/partymimic_x8; FILE=$R/robot/g1.json; CARD=$R/robot/card.json; T11PT=${T11PT:-$OUT/upload/T11.pt}; X9=$OUT/partymimic_x9; REF=$OUT/card_ref_$(cat "$FILE" "$CARD" 2>/dev/null | sha256sum | cut -c1-8).json; REF9=${REF%.json}_t15.json; X10=$OUT/partymimic_x10; REF10=${REF%.json}_t16.json; X12=$OUT/partymimic_x12; X13=$OUT/partymimic_x13; X14=$OUT/partymimic_x14; X15=$OUT/partymimic_x15
+case " ${RUNS[*]} " in *" T14 "*|*" T14b "*|*" T15 "*|*" T16 "*|*" T17 "*|*" T17b "*|*" T18 "*|*" T18b "*|*" T19 "*|*" T19b "*|*" T20 "*|*" T20b "*|*" T22b "*|*" T22 "*|*" T22c "*|*" T21 "*)
     [ -f "$FILE" ] && [ -f "$CARD" ] && [ -s "$T11PT" ] || die "没有 $FILE、$CARD 或 $T11PT"
     [ ! -d "$X8" ] || grep -q "v2" "$X8/.whole" 2>/dev/null || mv "$X8" "$X8.old_$(date +%m%d_%H%M%S)" || die "挪走旧的 $X8 出错"
     [ ! -e "$X8.part" ] || mv "$X8.part" "$X8.part_old_$(date +%m%d_%H%M%S)"; [ -d "$X8" ] || { git clone -q "$PARTY" "$X8.part" && git -C "$X8.part" checkout -q $COMMIT && for f in improve lag_aware leg_clear motor_model foot_work whole; do "$PY" "$R/integration/partymimic/$f.py" "$X8.part" || exit 1; done && mv "$X8.part" "$X8"; } || die "拷贝 PartyMimic、打改动出错"
@@ -87,12 +88,14 @@ case " ${RUNS[*]} " in *" T14 "*|*" T14b "*|*" T15 "*|*" T16 "*|*" T17 "*|*" T17
         [ ! -e "$X9.part" ] || mv "$X9.part" "$X9.part_old_$(date +%m%d_%H%M%S)"; [ -d "$X9" ] || { cp -r "$X8" "$X9.part" && "$PY" "$R/integration/partymimic/balance.py" "$X9.part" && mv "$X9.part" "$X9"; } || die "拷贝 PartyMimic、打 T15 的改动出错"; [ -f "$X9/.balance" ] || die "$X9 没有打上 T15 的改动";; esac
     case " ${RUNS[*]} " in *" T16 "*|*" T17 "*|*" T17b "*)
         [ ! -e "$X10.part" ] || mv "$X10.part" "$X10.part_old_$(date +%m%d_%H%M%S)"; [ -d "$X10" ] || { cp -r "$X9" "$X10.part" && "$PY" "$R/integration/partymimic/calm.py" "$X10.part" && mv "$X10.part" "$X10"; } || die "拷贝 PartyMimic、打 T16 的改动出错"; [ -f "$X10/.calm" ] || die "$X10 没有打上 T16 的改动";; esac
-    case " ${RUNS[*]} " in *" T18 "*|*" T18b "*|*" T19 "*|*" T19b "*|*" T20 "*|*" T20b "*|*" T21 "*)
+    case " ${RUNS[*]} " in *" T18 "*|*" T18b "*|*" T19 "*|*" T19b "*|*" T20 "*|*" T20b "*|*" T22b "*|*" T22 "*|*" T22c "*|*" T21 "*)
         [ ! -e "$X12.part" ] || mv "$X12.part" "$X12.part_old_$(date +%m%d_%H%M%S)"; [ -d "$X12" ] || { cp -r "$X8" "$X12.part" && "$PY" "$R/integration/partymimic/human_scale.py" "$X12.part" && mv "$X12.part" "$X12"; } || die "拷贝 PartyMimic、打 T18 的改动出错"; [ -f "$X12/.human" ] || die "$X12 没有打上 T18 的改动";; esac
-    case " ${RUNS[*]} " in *" T19 "*|*" T19b "*|*" T20 "*|*" T20b "*|*" T21 "*)
+    case " ${RUNS[*]} " in *" T19 "*|*" T19b "*|*" T20 "*|*" T20b "*|*" T22b "*|*" T22 "*|*" T22c "*|*" T21 "*)
         [ ! -e "$X13.part" ] || mv "$X13.part" "$X13.part_old_$(date +%m%d_%H%M%S)"; [ -d "$X13" ] || { cp -r "$X12" "$X13.part" && "$PY" "$R/integration/partymimic/flat_foot.py" "$X13.part" && mv "$X13.part" "$X13"; } || die "拷贝 PartyMimic、打 T19 的改动出错"; [ -f "$X13/.flat" ] || die "$X13 没有打上 T19 的改动";; esac
-    case " ${RUNS[*]} " in *" T20 "*|*" T20b "*|*" T21 "*)
-        [ ! -e "$X14.part" ] || mv "$X14.part" "$X14.part_old_$(date +%m%d_%H%M%S)"; [ -d "$X14" ] || { cp -r "$X13" "$X14.part" && "$PY" "$R/integration/partymimic/how_much.py" "$X14.part" && mv "$X14.part" "$X14"; } || die "拷贝 PartyMimic、打 T20 的改动出错"; [ -f "$X14/.much" ] || die "$X14 没有打上 T20 的改动";; esac;; esac
+    case " ${RUNS[*]} " in *" T20 "*|*" T20b "*|*" T22b "*|*" T22 "*|*" T22c "*|*" T21 "*)
+        [ ! -e "$X14.part" ] || mv "$X14.part" "$X14.part_old_$(date +%m%d_%H%M%S)"; [ -d "$X14" ] || { cp -r "$X13" "$X14.part" && "$PY" "$R/integration/partymimic/how_much.py" "$X14.part" && mv "$X14.part" "$X14"; } || die "拷贝 PartyMimic、打 T20 的改动出错"; [ -f "$X14/.much" ] || die "$X14 没有打上 T20 的改动";; esac
+    case " ${RUNS[*]} " in *" T22b "*|*" T22 "*|*" T22c "*)
+        [ ! -e "$X15.part" ] || mv "$X15.part" "$X15.part_old_$(date +%m%d_%H%M%S)"; [ -d "$X15" ] || { cp -r "$X14" "$X15.part" && "$PY" "$R/integration/partymimic/go_turn.py" "$X15.part" && mv "$X15.part" "$X15"; } || die "拷贝 PartyMimic、打 T22 的改动出错"; [ -f "$X15/.go" ] || die "$X15 没有打上 T22 的改动";; esac;; esac
 T9ARGS="--ankle_kernel ${ANKLE:-0.5} --known_future ${KNOWN:-4:0.5,3:0.2,2:0.2,1:0.1} --act_lag_env ${LAG:-1,6}"
 T11ARGS="$T9ARGS --leg_clear 1.0 --leg_margin 0.05"
 T12ARGS="${T11ARGS/--act_lag_env ${LAG:-1,6}/--act_lag_env ${LAG12:-0,6}} --motor_strength 0.9,1 --motor_tau 0,8 --act_lag_jit 1 --dr_links 0.85,1.15 --real_kd 1"
@@ -106,6 +109,9 @@ extra() { case $1 in
     T18) echo "$T18ARGS --human ${HUMAN18:-2}";; T18b) echo "$T18ARGS --human ${HUMAN18B:-5}";;
     T19) echo "$T18ARGS --human ${HUMAN18:-2} --flat_land 1";; T19b) echo "$T18ARGS --human ${HUMAN18B:-5} --flat_land 1";;
     T20) echo "$T18ARGS --human ${HUMAN20:-2} --human_fast ${FAST20:-2} --flat_land 1";; T20b) echo "$T18ARGS --human ${HUMAN20:-2} --human_fast ${FAST20B:-1} --flat_land 1";;
+    T22b) echo "$T18ARGS --human ${HUMAN22B:-5} --human_fast ${FAST20B:-1} --flat_land 1";;
+    T22) echo "$T18ARGS --human ${HUMAN22:-6.25} --human_fast ${FAST20B:-1} --human_go 1 --flat_land 1";;
+    T22c) echo "$T18ARGS --human ${HUMAN22:-6.25} --human_fast ${FAST20B:-1} --human_go 1 --flat_land 1 --lr_decay_iters $(( $(iters T22c) * 5 / 4 ))";;
     T21) echo "$T18ARGS --human ${HUMAN20:-2} --human_fast ${FAST21:-2} --flat_land 1 --lr_decay_iters $(( $(iters T21) * 5 / 4 ))";;
     T17) echo "${T14ARGS/--known_future ${KNOWN:-4:0.5,3:0.2,2:0.2,1:0.1}/--known_future ${KNOWN17:-6:0.5,5:0.2,4:0.2,3:0.1}} --arm_lead ${LEAD17:-2:0.7,0:0.3} --card_ref $REF10 --card_auto 1";;
     T17b) echo "${T14ARGS/--known_future ${KNOWN:-4:0.5,3:0.2,2:0.2,1:0.1}/--known_future ${KNOWN17:-6:0.5,5:0.2,4:0.2,3:0.1}} --card_ref $REF10 --card_auto 1";;
@@ -117,10 +123,10 @@ extra() { case $1 in
     T11b) echo "$T11ARGS ${MOTORB:---dr_kp 0.9,1.1 --dr_kd 0.8,1.2 --motor_strength 0.9,1 --motor_dry 0,0.01 --motor_tau 0,4 --act_lag_jit 0.5 --dr_links 0.92,1.08}";;
     T10) echo "$T9ARGS --leg_clear ${CLEAR:-1.0} --leg_margin 0.05";; T10b) echo "$T9ARGS --leg_clear ${CLEARB:-0.3} --leg_margin 0.05";; T6) echo "--ankle_kernel ${ANKLE:-0.5}";; T7) echo "--ankle_kernel ${ANKLE:-0.5} --known_future ${KNOWN:-4:0.5,3:0.2,2:0.2,1:0.1}";; T9) echo "--ankle_kernel ${ANKLE:-0.5} --known_future ${KNOWN:-4:0.5,3:0.2,2:0.2,1:0.1} --act_lag_env ${LAG:-1,6}";; T8) echo "--ankle_kernel ${ANKLE:-0.5} --known_future ${KNOWN8:-4:0.7,3:0.15,2:0.15} --arm_lead ${LEAD:-0:0.3,2:0.25,3:0.25,4:0.2}";; esac; }
 
-iters() { case $1 in T21) echo "${ITERS21:-60000}";; *) echo "$ITERS";; esac; }                # T21 的动作多三四倍，训练步数加到五倍；学习率按同样的比例走完
+iters() { case $1 in T22c) echo "${ITERS22C:-40000}";; T21) echo "${ITERS21:-60000}";; *) echo "$ITERS";; esac; }                # T21 的动作多三四倍，训练步数加到五倍；学习率按同样的比例走完
 finished() { [ -f "$OUT/$1/last.pt" ] && [ "$("$PY" -c "import torch,sys; print(torch.load(sys.argv[1], map_location='cpu', weights_only=False)['iteration'])" "$OUT/$1/last.pt" 2>/dev/null)" = "$(iters "$1")" ]; }
 train() {  # 版本 显卡
-    local r=$1 g=$2 k=3 l p=$PARTY; l=$(lib "$r"); [ "$r" = T1 ] && k=10; case $r in T17|T17b) k=5;; esac; case $r in T6|T7|T8) p=$X;; T9) p=$X3;; T10|T10b) p=$X4;; T11|T11b) p=$X5;; T12|T12b) p=$X6;; T13|T13b) p=$X7;; T14|T14b) p=$X8;; T15) p=$X9;; T16|T17|T17b) p=$X10;; T18|T18b) p=$X12;; T19|T19b) p=$X13;; T20|T20b|T21) p=$X14;; esac
+    local r=$1 g=$2 k=3 l p=$PARTY; l=$(lib "$r"); [ "$r" = T1 ] && k=10; case $r in T17|T17b) k=5;; esac; case $r in T6|T7|T8) p=$X;; T9) p=$X3;; T10|T10b) p=$X4;; T11|T11b) p=$X5;; T12|T12b) p=$X6;; T13|T13b) p=$X7;; T14|T14b) p=$X8;; T15) p=$X9;; T16|T17|T17b) p=$X10;; T18|T18b) p=$X12;; T19|T19b) p=$X13;; T20|T20b|T21) p=$X14;; T22b|T22|T22c) p=$X15;; esac
     [ -n "$(find -L "$l" -maxdepth 1 -name '*.npz' -print -quit 2>/dev/null)" ] || { say "!! $r：动作库 $l 是空的"; return 1; }
     [ -d "$OUT/$r" ] && mv "$OUT/$r" "$OUT/${r}_old_$(date +%m%d_%H%M%S)"
     say "$r 开始训练：显卡 $g，动作库 $l（$(find -L "$l" -maxdepth 1 -name '*.npz' | wc -l) 段），前瞻 $k 帧；进度看 $OUT/$r/stdout.log"
@@ -145,7 +151,7 @@ fi
 
 say "考试（和官方策略一起）"
 C=("官方=$PARTY/checkpoints/g1_mlp.pt"); DONE=()
-for r in ${EXAM:-T1 T2 T3 T4 T6 T7 T8 T9 T10 T10b T11 T11b T12 T12b T13 T13b T14 T14b T15 T16 T17 T17b T18 T18b T19 T19b T20 T20b T21}; do finished "$r" || continue; DONE+=("$r"); C+=("$r=$OUT/$r/last.pt")
+for r in ${EXAM:-T1 T2 T3 T4 T6 T7 T8 T9 T10 T10b T11 T11b T12 T12b T13 T13b T14 T14b T15 T16 T17 T17b T18 T18b T19 T19b T20 T20b T22b T22 T22c T21}; do finished "$r" || continue; DONE+=("$r"); C+=("$r=$OUT/$r/last.pt")
     [ -f "$OUT/upload/$r.pt" ] && [ "$OUT/upload/$r.pt" -nt "$OUT/$r/last.pt" ] || "$PY" - "$OUT/$r/last.pt" "$OUT/upload/$r.pt" <<'P'
 import sys, torch
 c = torch.load(sys.argv[1], map_location="cpu", weights_only=False)                    # 只留策略：上传用，几十 MB

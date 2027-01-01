@@ -79,9 +79,9 @@ def test_patch_needs_the_plain_whole_copy(tmp_path):
 
 
 def test_exam_rules_follow_the_order():
-    """2026-12-30 定的次序：跟得快、腿不抖、走跑跳稳；脚踝误差只记录"""
+    """2026-12-30 定的次序：跟得快、腿不抖、走跑跳稳；脚踝误差只记录。12-31 晚把“真走真跑”放到最前面，老考题的抬脚（参考有飘的）只记录"""
     from pico2g1 import score_card as SC
-    R = SC.rules(); assert [g for i, g in enumerate(r["组"] for r in R) if i == 0 or R[i - 1]["组"] != g][:4] == ["跟得快", "腿不抖", "走得稳", "跑跳稳"] and [r["key"] for r in R if "只记录" in r] == ["ankle", "width"]
+    R = SC.rules(); assert [g for i, g in enumerate(r["组"] for r in R) if i == 0 or R[i - 1]["组"] != g][:5] == ["真走真跑", "跟得快", "腿不抖", "走得稳", "跑跳稳"] and sorted(r["key"] for r in R if "只记录" in r) == ["ankle", "lift", "low", "width"]
     c = lambda n, **k: dict(name=n, fall=0, n=3, sec=10.0, late_leg=60.0, fullness=90.0, shake=1.0, rock=1.0, bounce=30.0, flown=0.0, fly=.1, **k)                  # noqa: E731
     v = SC.by_kind([c("走，电机晚 10"), c("跑，电机晚 10"), c("跳，电机晚 10")]); assert v["跑.shake"] == 1.0 and v["fall"] == 0; m = {("move", k): x for k, x in v.items()}
     bad = SC.grade(m, m, say=lambda *_: None); assert "跳：真的跳起来 %" in bad and "走：腿比人晚多少 ms" not in bad and not any("脚踝" in x for x in bad)

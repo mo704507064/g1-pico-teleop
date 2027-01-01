@@ -14,7 +14,7 @@ models_ok || exit 1; PB=$(find_py $BASE) || { echo "!! 没有装齐 $BASE 的 Py
 [ "$MODE" = real ] && { PC=$(find_py $BASE unitree_interface unitree_sdk2py) || { echo "!! 没有同时装齐 $BASE 和 unitree_interface、unitree_sdk2py 的 Python"; exit 1; }; }
 export G1LIVE_IPC=/tmp/g1_live_$MODE; rm -rf "$G1LIVE_IPC"; mkdir -p logs; N=logs/$(date +%m%d_%H%M%S)_$MODE; P=()
 "$PB" -m g1_live.record --out "$N.npz" --buffer "$BUFFER" > "$N.report.txt" 2>&1 & P+=($!)
-"$PB" -m g1_live.run_motion --models models $([ "$MODE" = sim ] && echo --auto 4) $([ "${CROSS:-0}" = 1 ] && echo --cross) $(core 6) > >(tee "$N.motion.txt" | sed -u 's/^/[动作] /') 2>&1 & P+=($!)
+"$PB" -m g1_live.run_motion --models models $([ "$MODE" = sim ] && echo --auto 4) $([ "${CROSS:-0}" = 1 ] && echo --cross) $([ "${HOLD:-1}" = 0 ] && echo --no-hold) $(core 6) > >(tee "$N.motion.txt" | sed -u 's/^/[动作] /') 2>&1 & P+=($!)
 [ "$MODE" = real ] || { "$PB" -m g1_live.run_sim --models models --like "${LIKE:-0}" $(core 4) > "$N.sim.txt" 2>&1 & P+=($!); }
 sleep 3; { if [ "$MODE" = sim ]; then "$PP" -m g1_live.run_pico --replay rec.npz $(core 7); else "$PP" -m g1_live.run_pico $(core 7); fi; } > "$N.pico.txt" 2>&1 & P+=($!)
 trap '' INT

@@ -744,10 +744,12 @@ def group_stance_heights(pairs, mjcf_model, printer=None):
     for g_, ps in groups.items():
         step = max(1, len(ps) // 40)
         z[g_] = stance_height(ps[::step], mjcf_model)
+    for g_, ps in groups.items():                                          # 几乎没站着过的来源（跪、爬）量出来的是脚尖撑地的高度：用 BONES-SEED 的（同一个机器人）
+        kneel = z[g_] - z.get("bones_seed", z[g_]) > 0.012
         for p_ in ps:
-            p_["z_stand"] = z[g_]
+            p_["z_stand"] = z["bones_seed"] if kneel else z[g_]
         if printer:
-            printer(f"  {g_}: 站立时脚的连杆高度 {1000 * z[g_]:.1f} mm")
+            printer(f"  {g_}: 站立时脚的连杆高度 {1000 * z[g_]:.1f} mm" + (f"（没怎么站着，用 {1000 * z['bones_seed']:.1f}）" if kneel else ""))
     return z.get("bones_seed", next(iter(z.values())))
 
 
@@ -783,6 +785,18 @@ def add_stable_heading(pairs, printer=None, mode="stable"):
     if printer:
         printer(f"朝向（{mode}）：{len(pairs)} 段里 {same} 段全程和逐帧朝向相同，{len(pairs) - same} 段里有朝向不可信的时刻（髋连线接近竖直）")
     return same, len(pairs) - same
+
+
+def fine_labels(pairs, printer=None):
+    """标签加密一倍（三次样条）：roto 的结果是 26 帧/秒，训练时按直线取中间的时刻会带出折线，腿的加速度多出一成左右"""
+    from scipy.interpolate import CubicSpline
+    for p in pairs:
+        q, t = np.asarray(p["qpos"], np.float64), np.asarray(p["t_r"], np.float64)
+        if len(q) < 4 or p.get("fine"):
+            continue
+        s = np.where((q[1:, 3:7] * q[:-1, 3:7]).sum(1) < 0, -1.0, 1.0); q = q.copy(); q[1:, 3:7] *= np.cumprod(s)[:, None]; x = np.linspace(t[0], t[-1], 2 * len(t) - 1); o = CubicSpline(t, q)(x); o[:, 3:7] /= np.linalg.norm(o[:, 3:7], axis=1, keepdims=True); p["qpos"], p["t_r"], p["fine"] = o.astype(p["qpos"].dtype), x, True
+    if printer:
+        printer(f"标签加密一倍（三次样条）：{len(pairs)} 段")
 
 
 def fit_chain(train, mjcf, steps=4000, batch=256, lr=1e-3, seed=0, ankle_w=10.0, w_fk=400.0, w_vel=0.05, w_slide=20.0, w_ground=4000.0, w_rot=1.0, w_acc=300.0,
@@ -959,6 +973,7 @@ def set_group_weights(pairs, mix, printer=print):
             p["w"] = 1.0
         share = {g: d / sum(dur.values()) for g, d in dur.items()}
     else:
+        mix = dict(mix); rest = mix.pop("rest", None); mix.update({g: rest for g in dur if g not in mix} if rest is not None else {})      # rest=0.01：没点名的数据集每个给这么多
         unknown = [g for g in mix if g not in dur]; missing = [g for g in dur if g not in mix]
         if missing:
             raise SystemExit(f"--mix 里没给这些数据集的权重：{missing}。数据里的数据集：{sorted(dur)}")
@@ -1004,6 +1019,7 @@ def main(argv=None):
     ap.add_argument("--low-share", type=float, default=0.0, help="另外专门从跪、爬、趴、躺的时刻取这么大比例的样本")
     ap.add_argument("--boost", default="fall|stumble|push|trip|slip|getup|get_up|tumble|roll|crawl", help="名字符合这个正则的片段，用 --boost-share 多取")
     ap.add_argument("--boost-share", type=float, default=0.0, help="另外拿这么大比例的样本专门取 --boost 的片段")
+    ap.add_argument("--fine-labels", action="store_true", help="标签用三次样条加密一倍再取（见 fine_labels）")
     ap.add_argument("--init", default=None, help="从这个已训好的网络接着训（结构要一致）")
     a = ap.parse_args(argv)
     out = os.path.expanduser(a.out); os.makedirs(out, exist_ok=True)
@@ -1031,6 +1047,8 @@ def main(argv=None):
     say(f"训练 {len(train)} 段，留出 {len(val)} 段；设备 {a.device}。训练数据的构成：")
     set_group_weights(train, parse_mix(a.mix), say)
     group_stance_heights(train, load_kinematic_model(a.mjcf), say)
+    if a.fine_labels:
+        fine_labels(train, say)
     zero = None
     if a.zero_wrist:
         import mujoco

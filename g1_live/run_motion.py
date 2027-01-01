@@ -15,9 +15,9 @@ ASSETS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "assets"
 
 def main(argv=None):
     from integration.sim2real.clock import MinOffsetClockAligner
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); ap.add_argument("--models", required=True); ap.add_argument("--core", type=int, default=None); ap.add_argument("--cross", action="store_true", help="不用最小步宽保护，脚可以交叉（只配 T10 以后的策略）"); ap.add_argument("--seconds", type=float, default=0); ap.add_argument("--auto", type=float, default=0, help="只用于重放测试：收到数据这么多秒后自动标定，再过 5 秒自动开始跟随"); a = ap.parse_args(argv); link.stoppable()
-    M = MotionCore(a.models, os.path.join(ASSETS, "g1_train_collision.xml"), os.path.join(ASSETS, "g1_hand_guard.xml"), cross=a.cross); pico, out = link.sub("pico"), link.pub("motion"); clock = MinOffsetClockAligner(); T = link.Ticker(); used, ages = link.Times(), link.Times(); btn = 0; first = None; auto = 0
-    print("动作进程就绪；" + ("脚可以交叉（没有最小步宽保护）；" if a.cross else "最小步宽保护开着，脚不会交叉；") + link.realtime(a.core), flush=True); t0 = time.monotonic(); said = None
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); ap.add_argument("--models", required=True); ap.add_argument("--core", type=int, default=None); ap.add_argument("--cross", action="store_true", help="不用最小步宽保护，脚可以交叉（只配 T10 以后的策略）"); ap.add_argument("--no-hold", action="store_true", help="不还原被拖着滑的脚（只用来对比）"); ap.add_argument("--seconds", type=float, default=0); ap.add_argument("--auto", type=float, default=0, help="只用于重放测试：收到数据这么多秒后自动标定，再过 5 秒自动开始跟随"); a = ap.parse_args(argv); link.stoppable()
+    M = MotionCore(a.models, os.path.join(ASSETS, "g1_train_collision.xml"), os.path.join(ASSETS, "g1_hand_guard.xml"), cross=a.cross, hold=not a.no_hold); pico, out = link.sub("pico"), link.pub("motion"); clock = MinOffsetClockAligner(); T = link.Ticker(); used, ages = link.Times(), link.Times(); btn = 0; first = None; auto = 0
+    print("动作进程就绪；" + ("脚可以交叉（没有最小步宽保护）；" if a.cross else "最小步宽保护开着，脚不会交叉；") + ("" if not a.no_hold else "踩着的脚不还原；") + link.realtime(a.core), flush=True); t0 = time.monotonic(); said = None
     try:
         while not a.seconds or time.monotonic() - t0 < a.seconds:
             k, now = T.wait(); press = 0

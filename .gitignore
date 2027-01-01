@@ -12,3 +12,4 @@ data/
 .env
 /start_retarget.sh
 /policy_t*.sh
+/start_v8.sh
