@@ -28,6 +28,7 @@
 | `python -m g1_live.score 日志.npz` | 用评分表 `robot/card.json` 的指标给真机记录打分，和仿真成绩 `robot/sim.json` 逐项比；差 25% 以上会标出来 |
 | `python tools/robot_from_logs.py --models models --walk 日志.npz --hung …_motor_fit.npz --weight 公斤` | 从真机记录更新参数表 `robot/g1.json`（训练、考试、仿真都用它） |
 | `HOLD=0 bash start.sh …` | 关掉“踩着的脚不让滑”，只用来对比；`python -m g1_live.check_feet --models models --rec 录制.npz` 量滑多少 |
+| `python -m g1_live.check_legs --rec 录制.npz --models v7=models` | 映射出来的腿：脚抬到人的几成、落地弹起和滑、腿抖，逐步量；不接机器人 |
 | `LIKE=1 bash start.sh sim` | 仿真的电机按 `robot/g1.json` 来，默认是理想电机 |
 
 `models/` 要有 policy.onnx、policy.json、retarget.onnx、retarget.json，由 `export_models.py` 导出（要 torch 和 PartyMimic）。完整步骤见《G1遥操作测试验证部署方案.docx》。

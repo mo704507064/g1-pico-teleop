@@ -658,7 +658,7 @@ def low_intervals(pairs, lo, hi, min_seconds=0.2):
 class ChainSampler:
     """连续 n_ticks 拍（各隔 20 ms）的训练样本，共用同一串 PICO 样本和同一套到达时刻；另给出第一拍之前 N_PREV 帧的真值。"""
 
-    def __init__(self, pairs, n_ticks=3, seed=0, augment=True, version="v2", arrivals=None, aug=None, zero_joints=None, heading="raw", mirror=None, mirror_p=0.5, yaw_p=None, low_share=0.0, boost=None, boost_share=0.0):
+    def __init__(self, pairs, n_ticks=3, seed=0, augment=True, version="v2", arrivals=None, aug=None, zero_joints=None, heading="raw", mirror=None, mirror_p=0.5, yaw_p=None, low_share=0.0, boost=None, boost_share=0.0, stamp=0.0):
         self.pairs, self.rng, self.augment, self.version, self.n_ticks = pairs, np.random.default_rng(seed), augment, version, n_ticks
         self.yaw_p = (0.05 if heading == "stable" else 0.0) if yaw_p is None else float(yaw_p)   # 姿势可信的样本里，也给坐标系加随机转角的比例
         self.rng_y = np.random.default_rng(seed + 29)                     # "hold"：保持状态的样本用的随机转角（单独一串随机数，不影响别的）
@@ -687,6 +687,7 @@ class ChainSampler:
             for g in np.unique(gr[m]):
                 k = m & (gr == g); self.boost_w[k] = dur[k] / np.sqrt(dur[k].sum())
             self.n_boost = int(m.sum()); self.boost_share = self.boost_share if self.n_boost else 0.0; self.boost_w /= max(self.boost_w.sum(), 1e-12)
+        self.stamp, self.rng_s = float(stamp), np.random.default_rng(seed + 47)   # PICO 标的时刻和姿势真正的时刻差多少（秒，标准差）：每个样本各自随机，全身一样。真机两次录制量出来约 4 毫秒，见 docs/policy_training_plan.md；为 0 时别的都不变
         self.scale = np.array([p["scale"] for p in pairs], float)
         self.z_stand = np.array([p.get("z_stand", np.nan) for p in pairs], float)   # 每段所在数据集里，机器人站立时脚的连杆高度（各数据集的地面高度不一样）
 
@@ -706,11 +707,12 @@ class ChainSampler:
         P = np.zeros((B, age.shape[1], len(ANAT), 3)); Q = np.zeros((B, len(back), 36)); g = np.zeros(B); leg = np.zeros(B)
         stable = self.heading in ("stable", "hold")
         psi, hw = (np.zeros(age.shape), np.ones(age.shape)) if stable else (None, None)
+        true = age + (np.clip(self.rng_s.normal(0, 1, age.shape), -3, 3) * self.rng_s.uniform(0.5, 1.5, (B, 1)) * self.stamp if self.stamp > 0 else 0.0)      # 网络看到的是标的时刻 age，姿势是 true 那一刻的
         for c in np.unique(ci):
             m = ci == c; p = self.pairs[c]
-            P[m] = interp_points(p["t_h"], p["P"], T[m, None] - age[m])
+            P[m] = interp_points(p["t_h"], p["P"], T[m, None] - true[m])
             if stable:                                                   # 各样本时刻的连续朝向和可信度（在这一段自己的时间轴上预先算好的）
-                psi[m] = np.interp(T[m, None] - age[m], p["t_h"], p["psi"]); hw[m] = np.interp(T[m, None] - age[m], p["t_h"], p["hw"])
+                psi[m] = np.interp(T[m, None] - true[m], p["t_h"], p["psi"]); hw[m] = np.interp(T[m, None] - true[m], p["t_h"], p["hw"])
             Q[m] = interp_qpos(p["t_r"], p["qpos"], (T[m, None] - COMMIT_S - back[None]).ravel()).reshape(m.sum(), len(back), 36)
             g[m], leg[m] = p["ground_z"], p["leg"]
         if self.zero_joints is not None:

@@ -799,8 +799,31 @@ def fine_labels(pairs, printer=None):
         printer(f"标签加密一倍（三次样条）：{len(pairs)} 段")
 
 
+_LIFT = {}
+
+
+def _lift(k):
+    from .lift import lift
+    p = _LIFT["pairs"][k]; return k, lift(p["t_r"], p["qpos"], p["t_h"], p["P"], p["ground_z"], p["leg"], _LIFT["mjcf"], _LIFT["share"]).astype(np.asarray(p["qpos"]).dtype)
+
+
+def lift_feet(pairs, mjcf, share=1.0, workers=0, printer=None):
+    """标签里走、跑时摆动脚丢掉的高度补回来（lift.py）；人体点是反推出来的那些没有真人的高度可比，不动"""
+    import multiprocessing as mp
+    t0 = time.time(); _LIFT.update(pairs=pairs, mjcf=mjcf, share=share); K = [k for k, p in enumerate(pairs) if not p.get("pseudo") and not p.get("lifted")]; pool = mp.get_context("fork").Pool(workers) if workers > 1 and len(K) > 32 else None; n = 0
+    for i, (k, q) in enumerate(pool.imap_unordered(_lift, K, chunksize=8) if pool else map(_lift, K)):
+        n += bool(np.abs(q[:, 7:19] - pairs[k]["qpos"][:, 7:19]).max() > 1e-3); pairs[k]["qpos"] = q; pairs[k]["lifted"] = True
+        if printer and (i + 1) % 10000 == 0:
+            printer(f"  补抬脚高度：{i + 1}/{len(K)} 段，{time.time() - t0:.0f} 秒")
+    if pool:
+        pool.close(); pool.join()
+    _LIFT.clear()
+    if printer:
+        printer(f"补抬脚高度：{len(K)} 段里改了 {n} 段，{time.time() - t0:.0f} 秒")
+
+
 def fit_chain(train, mjcf, steps=4000, batch=256, lr=1e-3, seed=0, ankle_w=10.0, w_fk=400.0, w_vel=0.05, w_slide=20.0, w_ground=4000.0, w_rot=1.0, w_acc=300.0,
-              p_no_prev=0.1, feat="v2", d=768, layers=3, arrivals=None, printer=print, log_every=500, device="cpu", workers=0, save_every=0, save_path=None, aug=None, arch=None, prev_noise=(1.0, 1.0), zero_joints=None, heading="raw", mirror=False, yaw_p=None, low_share=0.0, init=None, boost=None, boost_share=0.0):
+              p_no_prev=0.1, feat="v2", d=768, layers=3, arrivals=None, printer=print, log_every=500, device="cpu", workers=0, save_every=0, save_path=None, aug=None, arch=None, prev_noise=(1.0, 1.0), zero_joints=None, heading="raw", mirror=False, yaw_p=None, low_share=0.0, init=None, boost=None, boost_share=0.0, stamp=0.0):
     """连续三拍。第一拍的前帧用真值加扰动（p_no_prev 的概率没有前帧，模拟刚启动），后两拍的前帧用网络自己前面的输出（不回传梯度）。
 
     w_acc：相邻三帧关节角二阶差分的误差（弧度²）的权重。device：“cpu”或“cuda”“cuda:1”。workers：并行取样的子进程数。
@@ -819,7 +842,7 @@ def fit_chain(train, mjcf, steps=4000, batch=256, lr=1e-3, seed=0, ankle_w=10.0,
         assert mspec["error"] < 1e-4, f"这个机器人模型不能按“左右关节对调、横滚和偏航取反”来镜像（连杆位置差 {1000 * mspec['error']:.2f} mm）"
         if printer:
             printer(f"左右镜像：一半的样本镜像后再用（模型核对：镜像姿态的连杆位置差 {1e6 * mspec['error']:.0f} 微米）")
-    make = lambda sd: ChainBatcher(RN.ChainSampler(train, n_ticks=3, seed=sd, version=feat, arrivals=arrivals, aug=aug, zero_joints=zero_joints, heading=heading, mirror=mspec, yaw_p=yaw_p, low_share=low_share, boost=boost, boost_share=boost_share), sd, p_no_prev, prev_noise)
+    make = lambda sd: ChainBatcher(RN.ChainSampler(train, n_ticks=3, seed=sd, version=feat, arrivals=arrivals, aug=aug, zero_joints=zero_joints, heading=heading, mirror=mspec, yaw_p=yaw_p, low_share=low_share, boost=boost, boost_share=boost_share, stamp=stamp), sd, p_no_prev, prev_noise)
     S = make(seed)
     feeder = Feeder(make, batch, workers, seed)                           # 子进程要在用到 GPU 之前起好
     dev = torch.device(device)
@@ -1019,6 +1042,8 @@ def main(argv=None):
     ap.add_argument("--low-share", type=float, default=0.0, help="另外专门从跪、爬、趴、躺的时刻取这么大比例的样本")
     ap.add_argument("--boost", default="fall|stumble|push|trip|slip|getup|get_up|tumble|roll|crawl", help="名字符合这个正则的片段，用 --boost-share 多取")
     ap.add_argument("--boost-share", type=float, default=0.0, help="另外拿这么大比例的样本专门取 --boost 的片段")
+    ap.add_argument("--stamp-ms", type=float, default=0.0, help="输入样本标的时刻随机差这么多毫秒（标准差；每个样本各自随机，全身一样）：真机 PICO 约 4 毫秒，不学的话会当成腿在抖")
+    ap.add_argument("--lift-feet", type=float, default=0.0, help="走、跑时标签里的摆动脚补到真人（按腿长比）的几倍高（lift.py）；0 不补")
     ap.add_argument("--fine-labels", action="store_true", help="标签用三次样条加密一倍再取（见 fine_labels）")
     ap.add_argument("--init", default=None, help="从这个已训好的网络接着训（结构要一致）")
     a = ap.parse_args(argv)
@@ -1049,6 +1074,8 @@ def main(argv=None):
     group_stance_heights(train, load_kinematic_model(a.mjcf), say)
     if a.fine_labels:
         fine_labels(train, say)
+    if a.lift_feet > 0:
+        lift_feet(train, a.mjcf, a.lift_feet, a.workers, say)
     zero = None
     if a.zero_wrist:
         import mujoco
@@ -1057,7 +1084,7 @@ def main(argv=None):
         say(f"手腕关节（{len(zero)} 个）不参与学习，标签里置零")
     ck = fit_chain(train, a.mjcf, steps=a.steps, batch=a.batch, lr=a.lr, seed=a.seed, d=a.d, layers=a.layers, device=a.device, workers=a.workers,
                    prev_noise=(1.0, a.prev_noise_max), zero_joints=zero,
-                   heading=a.heading, mirror=a.mirror, yaw_p=a.yaw_aug, low_share=a.low_share, boost=a.boost, boost_share=a.boost_share, init=None if a.init is None else torch.load(os.path.expanduser(a.init), map_location="cpu", weights_only=False), aug=dict(noise=(0.0, a.noise_mm / 1000.0)), w_slide=a.slide_weight, w_acc=a.acc_weight, arch=dict(kind="seq", e=a.enc, c=a.tok, n_t=a.tconv) if a.arch == "seq" else None, printer=say, log_every=max(1, min(500, a.steps // 20)), save_every=a.save_every, save_path=os.path.join(out, "rotonet_chain_partial.pt"))
+                   heading=a.heading, mirror=a.mirror, yaw_p=a.yaw_aug, low_share=a.low_share, boost=a.boost, boost_share=a.boost_share, stamp=a.stamp_ms / 1000, init=None if a.init is None else torch.load(os.path.expanduser(a.init), map_location="cpu", weights_only=False), aug=dict(noise=(0.0, a.noise_mm / 1000.0)), w_slide=a.slide_weight, w_acc=a.acc_weight, arch=dict(kind="seq", e=a.enc, c=a.tok, n_t=a.tconv) if a.arch == "seq" else None, printer=say, log_every=max(1, min(500, a.steps // 20)), save_every=a.save_every, save_path=os.path.join(out, "rotonet_chain_partial.pt"))
     torch.save(ck, os.path.join(out, "rotonet_chain.pt"))
     say(f"已存 {os.path.join(out, 'rotonet_chain.pt')}；网络参数 {sum(v.numel() for k, v in ck['state'].items() if not k.endswith(('_mean', '_std'))) / 1e6:.2f} 百万")
     rng = np.random.default_rng(a.seed); res = {}

@@ -7,4 +7,5 @@ pico2g1/model.py
 pico2g1/robot_fk.py
 pico2g1/pico_feet.py
 pico2g1/foot_hold.py
+pico2g1/lift.py
 pico2g1/bvh.py

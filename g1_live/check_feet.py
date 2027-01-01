@@ -14,10 +14,10 @@ from .motion_core import MotionCore
 ASSETS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "assets"); SOLE = np.array([[x, y, -0.035] for x in (-0.05, 0.12) for y in (-0.03, 0.03)])
 
 
-def replay(d, models, hold, start=6.0):
-    """→ (T, 36) 每 20 毫秒一帧参考，以及每个样本、每拍用的毫秒"""
+def replay(d, models, hold, start=6.0, points=False):
+    """→ (T, 36) 每 20 毫秒一帧参考，每个样本、每拍用的毫秒；points=True 时再给每帧对应的人体点 (T, 17, 3) 和录制里的段号"""
     c = (d["device_ts_ns"].astype(np.int64) - int(d["device_ts_ns"][0])) * 1e-9 + 0.005; bp = d["body_pose"].astype(float); kw = dict(names=[str(x) for x in d["names"]]) if "names" in d else {}
-    M = MotionCore(models, os.path.join(ASSETS, "g1_train_collision.xml"), os.path.join(ASSETS, "g1_hand_guard.xml"), cross=True, hold=hold, **kw); k, Q, ts, tt = 0, [], [], []
+    M = MotionCore(models, os.path.join(ASSETS, "g1_train_collision.xml"), os.path.join(ASSETS, "g1_hand_guard.xml"), cross=True, hold=hold, **kw); k, Q, ts, tt, H, G = 0, [], [], [], [], []
     for n in range(2, int(c[-1] / 0.02)):
         t = n * 0.02
         while k < len(c) and c[k] <= t - 0.004:
@@ -29,9 +29,11 @@ def replay(d, models, hold, start=6.0):
         x = time.perf_counter(); F = M.tick(t); tt.append(1000 * (time.perf_counter() - x))
         if M.on:
             Q.append(F.q.copy())
+            if points:
+                i = max(int(np.searchsorted(np.array(M.s.t), t - 0.005, side="right")) - 1, 0); H.append(M.s.P[i].copy()); G.append(int(d["phase"][min(k, len(c)) - 1]) if "phase" in d else 0)
     if not Q:
         raise SystemExit("这段录制没能标定：开头要站直不动几秒")
-    return np.array(Q)[60:], ts, tt
+    return (np.array(Q)[60:], ts, tt) + ((np.array(H)[60:], np.array(G)[60:]) if points else ())
 
 
 def slide(Q):

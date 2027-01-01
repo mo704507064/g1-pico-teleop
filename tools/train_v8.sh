@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # v8：PICO → 机器人动作的转换网络，从 v7 接着训。在下载服务器上跑，用一张空闲的显卡，不联网；不动别人的进程，不改不删旧文件。训练中断的话重跑会从 v7 重新开始训。
 #   nohup bash tools/train_v8.sh > ~/v8.log 2>&1 &          可选：GPU=显卡编号  STEPS=步数  PAIRS=配对目录
-# 和 v7 比改了三处（PICO 里踩着的脚会滑，由网络前面的 pico2g1/foot_hold.py 还原，不靠网络学）：
+# 和 v7 比改了四处（PICO 里踩着的脚会滑，由网络前面的 pico2g1/foot_hold.py 还原，不靠网络学）：
 #   1 标签：全部来源从头用 roto 重新解过（左右对称的机器人，和策略训练用的是同一套动作），三次样条加密，少了折线带来的腿抖
 #   2 数据：武术、跪爬、Xtreme 这些以前没有的来源也进来，每个给很小的比例
 #   3 跑、跳、踢腿、摔倒起身多取一些
+#   4 抬脚：roto 的标签里走、跑时脚底比真人低 0.5–1.3 厘米（机器人脚尖长，摆动时朝下），补到真人的 1.1 倍（pico2g1/lift.py；网络自己会低一成左右）
+# 备选 STAMP=3.5：训练时让样本标的时刻随机错几毫秒（真机 PICO 就是这样）。小规模试过，参考里的腿抖少 10–20%，但机器人身上没有差别、踢腿低一点，先不开
 set -uo pipefail
 R=$(cd "$(dirname "$0")/.." && pwd); cd "$R"; W=${W:-$HOME/retarget_v3_work}; PAIRS=${PAIRS:-$HOME/roto_pairs_v8}; M=${M:-$W/g1_final/g1_retarget.xml}; RUNS=${RUNS:-$HOME/rotonet_runs}; UP=${UP:-$HOME/rotonet_upload}; N=v8; EVAL=${EVAL:-$HOME/v8_eval.txt}
 say() { echo "$(date '+%m-%d %H:%M:%S')  $*"; }
@@ -28,7 +30,7 @@ if [ -f "$RUNS/$N/rotonet_chain.pt" ]; then say "2 $N 已经训完"; else
     say "2 从 v7 接着训 $N，进度看 $RUNS/$N.log"
     "$PY" -u -m pico2g1.train_rotonet --pairs $P --mix "${MIX:-bones_seed=0.6,roto_100style=0.15,roto_lafan1=0.12,rest=0.015}" --mjcf "$M" --out "$RUNS/$N" --init "$INIT" --steps "${STEPS:-40000}" --batch "${BATCH:-1024}" --lr 0.0003 --d 448 --layers 3 --arch seq --enc 192 --tok 48 --tconv 0 \
         --device "$DEVICE" --workers "$WORKERS" --max-check-mm 35 --val-frac "${VAL:-0.02}" --eval-clips "${EVAL_CLIPS:-200}" --save-every 5000 --seed 0 --noise-mm 0.5 --slide-weight 20 --acc-weight 1000 --prev-noise-max 15 --zero-wrist --heading stable --mirror --fix-human \
-        --low-share 0.12 --boost "fall|stumble|push|trip|slip|getup|get_up|tumble|roll|crawl|_(jog|run|sprint|jump|hop|leap|kick)" --boost-share 0.2 --fine-labels > "$RUNS/$N.log" 2>&1 || { tail -5 "$RUNS/$N.log" | cut -c1-300; die "训练没跑完，把上面几行发给我"; }
+        --low-share 0.12 --boost "fall|stumble|push|trip|slip|getup|get_up|tumble|roll|crawl|_(jog|run|sprint|jump|hop|leap|kick)" --boost-share 0.2 --fine-labels --lift-feet "${LIFT:-1.1}" --stamp-ms "${STAMP:-0}" > "$RUNS/$N.log" 2>&1 || { tail -5 "$RUNS/$N.log" | cut -c1-300; die "训练没跑完，把上面几行发给我"; }
 fi
 cp "$RUNS/$N/rotonet_chain.pt" "$UP/rotonet_$N.pt"
 say "3 和 v7 比（同一批没练过的动作）"

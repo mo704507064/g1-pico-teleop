@@ -43,7 +43,7 @@ tail -5 ~/retarget_all.log
 nohup bash tools/train_v8.sh > ~/v8.log 2>&1 &
 tail -3 ~/v8.log
 ```
-从 v7 接着训，要有 `~/rotonet_runs/v7_hand/rotonet_chain.pt` 和带 torch 的 Python。在小数据上走通过，还没有在显卡上跑过。
+走、跑时标签里的脚比真人低的那一截会先补回来（`pico2g1/lift.py`）。从 v7 接着训，要有 `~/rotonet_runs/v7_hand/rotonet_chain.pt` 和带 torch 的 Python。在小数据上走通过，还没有在显卡上跑过。
 
 **训练机 A：收数据、训练策略**
 ```bash
@@ -56,6 +56,7 @@ bash pack/make.sh t22 && bash policy_t22.sh
 bash g1_live/test_speed.sh        # 只测速度，不连机器人
 bash g1_live/start.sh sim         # 全仿真
 python -m g1_live.check_feet --models models --rec 录制.npz      # 一段录制里踩着的脚滑多少，还原前后各量一遍
+python -m g1_live.check_legs --rec 录制.npz --models v7=models      # 映射出来的腿：抬脚、落地、腿抖
 bash g1_live/check.sh sensors     # 只读传感器，不发指令
 ```
 真机现在只做测速、吊着测试和站立。**考试没通过的版本不要在真机上走路。**
@@ -83,6 +84,6 @@ bash g1_live/check.sh sensors     # 只读传感器，不发指令
 ```bash
 pip install -e ".[test]" && python -m pytest -q tests
 ```
-300 个通过，18 个因为缺外部代码、考试片段自动跳过。
+304 个通过，18 个因为缺外部代码、考试片段自动跳过。
 
 用到的别人的代码和许可见 `third_party/README.md`。
